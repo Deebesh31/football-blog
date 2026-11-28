@@ -2,9 +2,14 @@
 
 (() => {
   const grid = document.getElementById('story-grid');
-  const state = { page: 1, hasMore: false, loading: false, query: '', category: '', user: null, articleId: window.location.pathname.startsWith('/article/') ? window.location.pathname.split('/').pop() : null };
+  const state = { page: 1, hasMore: false, loading: false, requestVersion: 0, query: '', category: '', user: null, articleId: window.location.pathname.startsWith('/article/') ? window.location.pathname.split('/').pop() : null };
   const overlayRoot = document.getElementById('overlay-root');
+  const heroCopy = document.querySelector('.hero-copy');
+  const heroArt = document.querySelector('.hero-art');
+  const defaultHeroCopy = heroCopy?.innerHTML;
+  const defaultHeroArt = heroArt?.innerHTML;
   let searchTimer;
+  let modalReturnFocus = null;
 
   const escape = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const dateLabel = (value) => { const date = value ? new Date(value) : null; return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''; };
@@ -37,12 +42,14 @@
     const cover = article.imageUrl ? `<img src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="${index < 2 ? 'eager' : 'lazy'}" decoding="async">` : '<span class="story-placeholder" aria-hidden="true"></span>';
     return `<article class="story-card" style="--i:${index % 8}"><a class="story-cover" href="/article/${slug}" aria-label="Read: ${title}">${cover}<span class="story-label">${escape(article.category || 'Football')}</span></a><p class="story-meta">${escape(article.category || 'Football')} <b></b> ${escape(dateLabel(article.publishedAt || article.createdAt || article.timestamp))}</p><h3 class="story-title"><a href="/article/${slug}">${title}</a></h3>${article.excerpt ? `<p class="story-excerpt">${escape(article.excerpt)}</p>` : ''}<div class="story-byline"><span>By <span>${escape(article.author || 'Gazette contributor')}</span></span><div class="story-card-actions"><button class="mini-action" data-save="${escape(article._id)}" aria-label="Save ${title}">♡ Save</button><span>${article.likeCount || 0} likes</span></div></div></article>`;
   }
-  function showEmpty(message) {
-    grid.innerHTML = `<div class="story-empty"><div><h3>${escape(message)}</h3><p>There are no published stories matching this view yet.</p></div><button class="button button-lime" data-action="write">Be the first to write <span aria-hidden="true">↗</span></button></div>`;
+  function showEmpty(message, description = 'There are no published stories matching this view yet.', actionText = 'Write a story', action = 'write') {
+    const arrow = action === 'retry' ? '↻' : '↗';
+    grid.innerHTML = `<div class="story-empty"><div><h3>${escape(message)}</h3><p>${escape(description)}</p></div><button class="button button-lime" data-action="${escape(action)}">${escape(actionText)} <span aria-hidden="true">${arrow}</span></button></div>`;
   }
   function featureStory(article) {
     const copy = document.querySelector('.hero-copy'); const art = document.querySelector('.hero-art');
     if (!copy || !art) return;
+    copy.classList.add('hero-copy-featured');
     const title = escape(article.title); const link = `/article/${encodeURIComponent(article.slug || article._id)}`;
     copy.innerHTML = `<p class="hero-kicker"><span class="lime-rule"></span> THIS WEEK’S LEAD STORY</p><p class="eyebrow hero-feature-category">${escape(article.category || 'Football')}</p><h1 class="featured-title"><a href="${link}">${title}</a></h1><p class="hero-deck">${escape(article.excerpt || article.subtitle || '')}</p><a class="text-link" href="${link}">Read the story <span aria-hidden="true">↗</span></a><div class="hero-foot"><span class="issue-mark">BY ${escape(article.author || 'GAZETTE CONTRIBUTOR')}</span><span class="issue-line"></span><span class="issue-mark">${escape(dateLabel(article.publishedAt || article.createdAt))}</span></div>`;
     if (article.imageUrl) {
@@ -50,46 +57,93 @@
       art.innerHTML = `<img class="hero-feature-image" src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" fetchpriority="high" decoding="async"><div class="hero-feature-overlay"></div><div class="hero-art-caption"><span>${escape(article.category || 'FOOTBALL').toUpperCase()}</span><span>THE GAZETTE FRONT PAGE</span></div>`;
     }
   }
+  function resetFeature() {
+    if (!heroCopy || !heroArt || !defaultHeroCopy) return;
+    heroCopy.classList.remove('hero-copy-featured');
+    heroCopy.innerHTML = defaultHeroCopy;
+    heroArt.classList.remove('hero-art-featured');
+    heroArt.innerHTML = defaultHeroArt;
+  }
   async function loadArticles(append = false) {
     if (!grid) return;
-    if (state.loading) return;
+    if (state.loading && append) return;
+    const requestVersion = ++state.requestVersion;
+    const requestedPage = append ? state.page : 1;
+    const requestedQuery = state.query;
+    const requestedCategory = state.category;
+    const requestedSort = new URLSearchParams(location.search).get('sort') || 'latest';
     state.loading = true;
     const status = document.getElementById('story-status');
     const more = document.getElementById('load-more');
-    if (!append) { state.page = 1; status.textContent = 'Finding the latest stories…'; grid.innerHTML = ''; }
+    if (!append) {
+      state.page = 1;
+      status.classList.remove('error-text');
+      status.textContent = 'Finding the latest stories…';
+      grid.innerHTML = '';
+      grid.classList.remove('single-story');
+      more.hidden = true;
+      more.disabled = false;
+      more.innerHTML = 'Load more stories <span aria-hidden="true">↓</span>';
+    }
     else { more.disabled = true; more.textContent = 'Loading…'; }
-    const params = new URLSearchParams({ page: String(state.page), limit: '9', sort: new URLSearchParams(location.search).get('sort') || 'latest' });
-    if (state.query) params.set('q', state.query);
-    if (state.category) params.set('category', state.category);
+    const params = new URLSearchParams({ page: String(requestedPage), limit: '9', sort: requestedSort });
+    if (requestedQuery) params.set('q', requestedQuery);
+    if (requestedCategory) params.set('category', requestedCategory);
     try {
       const data = await api(`/api/articles?${params}`);
+      if (requestVersion !== state.requestVersion) return;
       status.textContent = '';
-      if (!append && state.page === 1 && !state.query && !state.category && data.items[0]) featureStory(data.items[0]);
-      if (!data.items.length && !append) showEmpty(state.query || state.category ? 'No stories found.' : 'The first story is waiting.');
-      else grid.insertAdjacentHTML('beforeend', data.items.map(storyCard).join(''));
+      let visibleItems = data.items;
+      if (!append && requestedPage === 1 && !requestedQuery && !requestedCategory && data.items[0]) {
+        featureStory(data.items[0]);
+        visibleItems = data.items.slice(1);
+      } else if (!append && (requestedQuery || requestedCategory)) resetFeature();
+      if (!visibleItems.length && !append) {
+        if (data.total && !requestedQuery && !requestedCategory) showEmpty('You’re all caught up.', 'The lead story is up top. There are no other stories in this feed yet.', 'Write another story');
+        else if (requestedQuery || requestedCategory) showEmpty('No stories found.', 'No published stories match this search or category. Try a different view.', 'Write a story');
+        else showEmpty('The first story is waiting.', 'There are no published stories yet. Be the first to share your angle.', 'Be the first to write');
+      } else if (visibleItems.length) grid.insertAdjacentHTML('beforeend', visibleItems.map(storyCard).join(''));
+      grid.classList.toggle('single-story', grid.children.length === 1);
       state.hasMore = data.hasMore;
       more.hidden = !state.hasMore;
       more.disabled = false;
       more.innerHTML = 'Load more stories <span aria-hidden="true">↓</span>';
       const count = document.getElementById('feed-count');
-      count.textContent = data.total ? `${Math.min(state.page * data.limit, data.total)} OF ${data.total} STORIES` : '';
-      if (!data.total && !state.query && !state.category) document.getElementById('feed-count').textContent = '';
+      count.textContent = data.total ? `${Math.min(requestedPage * data.limit, data.total)} OF ${data.total} STORIES` : '';
+      if (!data.total && !requestedQuery && !requestedCategory) document.getElementById('feed-count').textContent = '';
     } catch (error) {
+      if (requestVersion !== state.requestVersion) return;
       status.textContent = error.message;
       status.classList.add('error-text');
-      if (!append) showEmpty('Stories are taking a breather.');
-    } finally { state.loading = false; }
+      if (!append) showEmpty('Stories are taking a breather.', 'The story desk could not connect. Check the connection and try again.', 'Try again', 'retry');
+    } finally {
+      if (requestVersion === state.requestVersion) state.loading = false;
+    }
   }
   function showModal(content, className = '') {
+    if (!overlayRoot.querySelector('[role="dialog"]')) modalReturnFocus = document.activeElement;
     overlayRoot.innerHTML = `<div class="modal-backdrop" data-backdrop><section class="modal ${className}" role="dialog" aria-modal="true" aria-labelledby="modal-heading">${content}<button class="modal-close" data-close aria-label="Close dialog">×</button></section></div>`;
     document.body.classList.add('modal-open');
     overlayRoot.querySelector('input,textarea,button:not([data-close])')?.focus();
   }
-  function closeModal() { overlayRoot.innerHTML = ''; document.body.classList.remove('modal-open'); }
+  function closeModal() {
+    overlayRoot.innerHTML = '';
+    document.body.classList.remove('modal-open');
+    if (modalReturnFocus instanceof HTMLElement && modalReturnFocus.isConnected) modalReturnFocus.focus();
+    modalReturnFocus = null;
+  }
+  function closeMobileMenu() {
+    const button = document.getElementById('menu-toggle');
+    const nav = document.getElementById('mobile-nav');
+    if (!button || !nav) return;
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-label', 'Open menu');
+    nav.hidden = true;
+  }
   function accountModal(mode = 'login') {
     if (state.user) return showProfileModal();
     const register = mode === 'register';
-    showModal(`<p class="eyebrow">THE GAZETTE COMMUNITY</p><h2 id="modal-heading">${register ? 'Find your voice.' : 'Welcome back.'}</h2><p class="modal-copy">${register ? 'Create an account to publish stories and join the conversation.' : 'Sign in to write and take part in the conversation.'}</p><div class="modal-tabs" role="tablist"><button type="button" data-auth-tab="login" aria-selected="${!register}">Sign in</button><button type="button" data-auth-tab="register" aria-selected="${register}">Create account</button></div><form class="form-stack" id="auth-form"><label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9_]+" /></label><label>Password<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" required minlength="${register ? 10 : 1}" maxlength="128" /></label><div class="form-error" id="form-error" role="alert"></div><button class="button button-lime" type="submit">${register ? 'Create your account' : 'Sign in'} <span aria-hidden="true">↗</span></button></form>`, 'auth-modal');
+    showModal(`<p class="eyebrow">THE GAZETTE COMMUNITY</p><h2 id="modal-heading">${register ? 'Find your voice.' : 'Welcome back.'}</h2><p class="modal-copy">${register ? 'Create an account to publish stories and join the conversation.' : 'Sign in to write and take part in the conversation.'}</p><div class="modal-tabs" role="tablist" aria-label="Account access"><button type="button" role="tab" data-auth-tab="login" aria-selected="${!register}">Sign in</button><button type="button" role="tab" data-auth-tab="register" aria-selected="${register}">Create account</button></div><form class="form-stack" id="auth-form"><label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9_]+" /></label><label>Password<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" required minlength="${register ? 10 : 1}" maxlength="128" /></label><div class="form-error" id="form-error" role="alert"></div><button class="button button-lime" type="submit">${register ? 'Create your account' : 'Sign in'} <span aria-hidden="true">↗</span></button></form>`, 'auth-modal');
   }
   function showProfileModal() {
     showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">${escape(state.user.displayName || state.user.username)}</h2><p class="modal-copy">@${escape(state.user.username)} · ${escape(state.user.role || 'member')}</p><div class="profile-menu"><button class="button button-outline" data-my-stories>My stories</button><button class="button button-outline" data-my-saved>Saved stories</button><button class="button button-outline" data-edit-profile>Edit profile</button><button class="button button-outline" data-logout>Sign out</button></div>`, 'profile-modal');
@@ -119,6 +173,33 @@
       target.innerHTML = data.items.length ? `<ul class="my-story-list">${data.items.map((article) => `<li><a href="/article/${encodeURIComponent(article.slug)}">${escape(article.title)}</a><span>${escape(article.category)}</span></li>`).join('')}</ul>` : '<p class="modal-copy">Your reading list is empty. Save a story you want to revisit.</p>';
     } catch (error) { const target = document.getElementById('my-saved-content'); if (target) target.textContent = error.message; }
   }
+  function ensureArticleNavigation() {
+    const header = document.querySelector('.site-header');
+    if (!header || !state.articleId) return;
+    if (!header.id) header.id = 'site-header';
+    const actions = header.querySelector('.header-actions');
+    if (!actions) return;
+    actions.querySelector('[data-action="write"]')?.classList.add('header-write');
+    if (!document.getElementById('menu-toggle')) {
+      const button = document.createElement('button');
+      button.className = 'menu-toggle';
+      button.id = 'menu-toggle';
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Open menu');
+      button.setAttribute('aria-expanded', 'false');
+      button.innerHTML = '<span></span><span></span>';
+      actions.append(button);
+    }
+    if (!document.getElementById('mobile-nav')) {
+      const nav = document.createElement('nav');
+      nav.className = 'mobile-nav';
+      nav.id = 'mobile-nav';
+      nav.setAttribute('aria-label', 'Mobile navigation');
+      nav.hidden = true;
+      nav.innerHTML = '<a href="/">Back to the front page</a><a href="/#latest">Latest stories</a><button data-action="write">Start writing ↗</button><button data-action="account">Sign in / account</button>';
+      header.append(nav);
+    }
+  }
   function readArticle() {
     if (!state.articleId) return;
     const main = document.getElementById('article-main');
@@ -144,8 +225,13 @@
 
   document.addEventListener('click', async (event) => {
     const action = event.target.closest('[data-action]')?.dataset.action;
-    if (action === 'write') editorModal();
-    if (action === 'account') accountModal();
+    const fromMobileMenu = Boolean(event.target.closest('#mobile-nav'));
+    if (action === 'write' || action === 'account') {
+      if (fromMobileMenu) closeMobileMenu();
+      if (action === 'write') editorModal(); else accountModal();
+      if (fromMobileMenu && overlayRoot.querySelector('[role="dialog"]')) modalReturnFocus = document.getElementById('menu-toggle');
+    }
+    if (action === 'retry') loadArticles();
     if (event.target.closest('#search-open')) { document.getElementById('story-search').focus(); document.getElementById('latest').scrollIntoView({ behavior: 'smooth' }); }
     if (event.target.closest('#theme-toggle')) {
       const root = document.documentElement;
@@ -156,7 +242,7 @@
     }
     if (event.target.closest('#menu-toggle')) {
       const button = event.target.closest('#menu-toggle'); const nav = document.getElementById('mobile-nav');
-      const open = button.getAttribute('aria-expanded') !== 'true'; button.setAttribute('aria-expanded', String(open)); nav.hidden = !open;
+      const open = button.getAttribute('aria-expanded') !== 'true'; button.setAttribute('aria-expanded', String(open)); button.setAttribute('aria-label', open ? 'Close menu' : 'Open menu'); nav.hidden = !open;
     }
     if (event.target.closest('[data-close]') || event.target.matches('[data-backdrop]')) closeModal();
     const tab = event.target.closest('[data-auth-tab]'); if (tab) accountModal(tab.dataset.authTab);
@@ -209,12 +295,29 @@
   document.getElementById('category-filter')?.addEventListener('change', (event) => { state.category = event.target.value; const url = new URL(location.href); if (state.category) url.searchParams.set('category', state.category); else url.searchParams.delete('category'); history.replaceState({}, '', url); loadArticles(); });
   document.getElementById('sort-filter')?.addEventListener('change', (event) => { const url = new URL(location.href); if (event.target.value === 'popular') url.searchParams.set('sort', 'popular'); else url.searchParams.delete('sort'); history.replaceState({}, '', url); loadArticles(); });
   document.getElementById('load-more')?.addEventListener('click', () => { if (state.hasMore) { state.page += 1; loadArticles(true); } });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeModal(); const menu = document.getElementById('menu-toggle'); if (menu) { menu.setAttribute('aria-expanded', 'false'); document.getElementById('mobile-nav').hidden = true; } } });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      closeModal();
+      const menu = document.getElementById('menu-toggle');
+      if (menu) { menu.setAttribute('aria-expanded', 'false'); menu.setAttribute('aria-label', 'Open menu'); document.getElementById('mobile-nav').hidden = true; }
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const dialog = overlayRoot.querySelector('[role="dialog"]');
+    if (!dialog) return;
+    const focusable = [...dialog.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter((element) => element.getClientRects().length);
+    if (!focusable.length) { event.preventDefault(); dialog.focus(); return; }
+    const first = focusable[0]; const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    else if (!dialog.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+  });
   if (localStorage.getItem('gg-theme') === 'light') { document.documentElement.dataset.theme = 'light'; document.getElementById('theme-toggle').setAttribute('aria-label', 'Switch to dark theme'); }
   const params = new URLSearchParams(location.search); state.query = params.get('q') || ''; state.category = params.get('category') || '';
   const searchField = document.getElementById('story-search'); if (searchField) searchField.value = state.query;
   const categoryFilter = document.getElementById('category-filter'); if (categoryFilter) categoryFilter.value = state.category;
   const sortFilter = document.getElementById('sort-filter'); if (sortFilter) sortFilter.value = params.get('sort') === 'popular' ? 'popular' : 'latest';
-  window.addEventListener('scroll', () => document.getElementById('site-header').classList.toggle('scrolled', window.scrollY > 20), { passive: true });
+  window.addEventListener('scroll', () => document.getElementById('site-header')?.classList.toggle('scrolled', window.scrollY > 20), { passive: true });
+  ensureArticleNavigation();
   loadSession().then(() => { if (grid) loadArticles(); }); readArticle();
 })();
