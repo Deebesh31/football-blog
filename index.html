@@ -1,90 +1,84 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Goalpost Gazette</title>
-    <link rel="stylesheet" href="styles.css" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111510" />
+    <meta name="description" content="Independent football stories, sharp analysis and voices from the stands. Read, write and talk football with Goalpost Gazette." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Goalpost Gazette — Football, from every angle" />
+    <meta property="og:description" content="Independent football stories, sharp analysis and voices from the stands." />
+    <link rel="canonical" href="/" />
+    <link rel="icon" href="/public/favicon.ico" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,600;0,6..96,700;0,6..96,800;0,6..96,900;1,6..96,400;1,6..96,500;1,6..96,600;1,6..96,700;1,6..96,800;1,6..96,900&family=Cinzel:wght@400;500;600;700;800;900&family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
-      rel="stylesheet"
-    />
-    <script src="script.js" defer></script>
-    <script src="nav.js" defer></script>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/script.js" defer></script>
+    <title>Goalpost Gazette — Football, from every angle</title>
   </head>
   <body>
-    <nav class="nav">
-      <div class="nav__logo"><a href="/">Goalpost Gazette</a></div>
-      <a class="nav__hamburger">
-        <span class="nav__hamburger__line"></span>
-        <span class="nav__hamburger__line"></span>
-        <span class="nav__hamburger__line"></span>
-      </a>  
-      <div class="nav__menu">
-        <div>
-          <div id="register-div">
-            <h1>Register</h1>
-            <form id="register-form">
-              <input
-                type="text"
-                id="register-username"
-                placeholder="Username"
-              />
-              <input
-                type="password"
-                id="register-password"
-                placeholder="Password"
-              />
-              <select id="register-role">
-                <option value="reader">Reader</option>
-                <option value="admin">Admin</option>
-              </select>
-              <button type="submit">Register</button>
-            </form>
-          </div>
-          <div id="logout-div">
-            <h2 id="username">Username</h2>
-            <button id="logout-button">Logout</button>
-          </div>
-
-          <div id="login-div">
-            <h1>Login</h1>
-            <form id="login-form">
-              <input type="text" id="login-username" placeholder="Username" />
-              <input
-                type="password"
-                id="login-password"
-                placeholder="Password"
-              />
-              <button id="login-button" type="submit">Login</button>
-            </form>
-          </div>
+    <a class="skip-link" href="#main-content">Skip to stories</a>
+    <header class="site-header" id="site-header">
+      <div class="header-inner">
+        <a class="wordmark" href="/" aria-label="Goalpost Gazette home"><span class="wordmark-mark">G<span>G</span></span><span class="wordmark-name">GOALPOST<br />GAZETTE</span></a>
+        <nav class="main-nav" aria-label="Main navigation">
+          <a class="nav-link is-current" href="/#main-content">Home</a>
+          <a class="nav-link" href="/#latest">Latest</a>
+          <a class="nav-link" href="/?category=Analysis#latest">Analysis</a>
+          <a class="nav-link" href="/?category=Culture#latest">Culture</a>
+          <a class="nav-link" href="/#writers">Writers</a>
+        </nav>
+        <div class="header-actions">
+          <button class="icon-button" id="search-open" aria-label="Search stories" title="Search stories"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg></button>
+          <button class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to light theme" title="Switch theme"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg></button>
+          <button class="button button-lime header-write" data-action="write">Write a story <span aria-hidden="true">↗</span></button>
+          <button class="button button-outline" id="account-button" data-action="account">Sign in</button>
+          <button class="menu-toggle" id="menu-toggle" aria-label="Open menu" aria-expanded="false"><span></span><span></span></button>
         </div>
       </div>
-    </nav>
-    <main>
-      <div id="posts-list"></div>
-
-      <div id="new-post-div" style="display: none">
-        <h2>New Post</h2>
-        <form id="new-post-form">
-          <input type="text" id="title" placeholder="Title" />
-          <textarea id="content" placeholder="Content"></textarea>
-          <input type="text" id="image-url" placeholder="Image URL" />
-          <button type="submit">Create post</button>
-        </form>
+      <div class="mobile-nav" id="mobile-nav" hidden>
+        <a href="/#main-content">Home</a><a href="/#latest">Latest stories</a><a href="/?category=Analysis#latest">Analysis</a><a href="/?category=Culture#latest">Football culture</a><a href="/#writers">Writers</a><button data-action="write">Start writing ↗</button>
       </div>
-      <div id="post-detail-container"></div>
+    </header>
+
+    <main id="main-content">
+      <section class="intro-strip shell" aria-label="Publication introduction">
+        <span class="eyebrow"><i></i> INDEPENDENT FOOTBALL JOURNALISM</span>
+        <span class="intro-note">For the ones who stay after the whistle.</span>
+      </section>
+      <section class="hero shell" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="hero-kicker"><span class="lime-rule"></span> THE BEAUTIFUL GAME, TOLD BEAUTIFULLY</p>
+          <h1 id="hero-title">Football is<br />better <em>when</em><br /><span>we talk.</span></h1>
+          <p class="hero-deck">A home for the stories behind the scoreline. Sharp thinking, lived experience and the feeling that keeps us coming back.</p>
+          <a class="text-link" href="#latest">Explore the stories <span aria-hidden="true">↘</span></a>
+          <div class="hero-foot"><span class="issue-mark">EST. FOR THE LOVE OF IT</span><span class="issue-line"></span><span class="issue-mark">READ · WRITE · BELONG</span></div>
+        </div>
+        <div class="hero-art" aria-label="Original illustration of a football pitch at night">
+          <div class="stadium-glow"></div><div class="stand-lines"></div>
+          <div class="pitch"><span class="pitch-center"></span><span class="pitch-box pitch-box-left"></span><span class="pitch-box pitch-box-right"></span><span class="pitch-circle"></span></div>
+          <div class="hero-ball"><span></span></div>
+          <div class="hero-art-caption"><span>01 / THE CONVERSATION</span><span>EST. 2025 · EVERYWHERE FOOTBALL LIVES</span></div>
+          <span class="art-vertical">THE GAME IS OURS</span>
+        </div>
+      </section>
+
+      <section class="ticker" aria-label="Topics"><div class="ticker-track"><span>TACTICS <b>✳</b> CULTURE <b>✳</b> THE TERRACES <b>✳</b> BIG NIGHTS <b>✳</b> SMALL CLUBS <b>✳</b> THE BEAUTIFUL GAME <b>✳</b> TACTICS <b>✳</b> CULTURE <b>✳</b> THE TERRACES <b>✳</b> BIG NIGHTS <b>✳</b> SMALL CLUBS <b>✳</b> THE BEAUTIFUL GAME <b>✳</b></span></div></section>
+
+      <section class="latest-section shell" id="latest" aria-labelledby="latest-title">
+        <div class="section-heading"><div><p class="eyebrow">THE FRONT PAGE</p><h2 id="latest-title">Stories worth<br /><em>staying for.</em></h2></div><div class="feed-tools"><label class="search-field" for="story-search"><span class="sr-only">Search stories</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg><input id="story-search" type="search" placeholder="Find your next read" autocomplete="off" /></label><select id="category-filter" aria-label="Filter by category"><option value="">All stories</option><option>Analysis</option><option>Match review</option><option>Opinion</option><option>Transfers</option><option>Culture</option><option>Club stories</option></select><select id="sort-filter" aria-label="Sort stories"><option value="latest">Latest</option><option value="popular">Most liked</option></select></div></div>
+        <div class="story-status" id="story-status" role="status" aria-live="polite">Finding the latest stories…</div>
+        <div class="story-grid" id="story-grid"></div>
+        <div class="feed-footer"><span id="feed-count"></span><button class="button button-outline load-more" id="load-more" hidden>Load more stories <span aria-hidden="true">↓</span></button></div>
+      </section>
+
+      <section class="topics-section" aria-labelledby="topics-title"><div class="shell"><div class="topics-heading"><p class="eyebrow">PICK YOUR END OF THE GROUND</p><h2 id="topics-title">Follow the game<br />that <em>moves you.</em></h2></div><div class="topic-list"><a href="/?category=Analysis#latest"><span>01</span><strong>Analysis</strong><i>↗</i></a><a href="/?category=Match%20review#latest"><span>02</span><strong>Match reviews</strong><i>↗</i></a><a href="/?category=Transfers#latest"><span>03</span><strong>Transfers</strong><i>↗</i></a><a href="/?category=Culture#latest"><span>04</span><strong>Football culture</strong><i>↗</i></a><a href="/?category=Club%20stories#latest"><span>05</span><strong>Club stories</strong><i>↗</i></a></div></div></section>
+
+      <section class="writers-section shell" id="writers"><div class="writers-art"><div class="writer-orbit orbit-a"></div><div class="writer-orbit orbit-b"></div><div class="writer-ball"></div><span>THE<br />PEOPLE<br />MAKE THE<br /><em>GAME.</em></span></div><div class="writers-copy"><p class="eyebrow">THE GAZETTE IS YOURS</p><h2>Every stand has<br />a <em>storyteller.</em></h2><p>We believe the best football writing comes from people who feel it. The lifelong supporter. The student of the game. The voice your group chat already listens to.</p><p>Bring your angle. Find your people. Make the game a little bigger.</p><button class="button button-lime" data-action="write">Put your name on it <span aria-hidden="true">↗</span></button></div></section>
+      <section class="community-band"><div class="shell community-inner"><span class="community-star">✳</span><p>THE GAME DOESN’T END<br />AT THE FINAL WHISTLE.</p><button class="button button-dark" data-action="write">Your story starts here <span aria-hidden="true">↗</span></button></div></section>
     </main>
-    <footer>
-      <h3>Goalpost Gazette</h3>
-      <p>
-        Your home for football stories, insights, and passion.
-      </p>
-      <span
-        ><p>Copyright &copy;2025 Deebesh Kant Araburdoo. All Rights Reserved.</p>
-    </footer>
+    <footer class="site-footer"><div class="shell footer-top"><a class="wordmark footer-wordmark" href="/"><span class="wordmark-mark">G<span>G</span></span><span class="wordmark-name">GOALPOST<br />GAZETTE</span></a><p>For the love of the game<br />and the stories around it.</p><div class="footer-links"><div><span>FIND YOUR READ</span><a href="/#latest">Latest stories</a><a href="/?category=Analysis#latest">Analysis</a><a href="/?category=Culture#latest">Culture</a></div><div><span>BE PART OF IT</span><button data-action="write">Write with us</button><a href="/#writers">Our community</a><a href="/community-guidelines">Guidelines</a></div><div><span>THE GAZETTE</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></div></div><div class="shell footer-bottom"><span>© 2026 GOALPOST GAZETTE</span><span>INDEPENDENT BY NATURE. FOOTBALL BY HEART.</span><a href="#main-content">BACK TO TOP ↑</a></div></footer>
+    <div id="overlay-root"></div>
   </body>
 </html>

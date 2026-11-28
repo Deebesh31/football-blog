@@ -1,270 +1,308 @@
-// SERVER
+'use strict';
 
 require('dotenv').config();
 const express = require('express');
-const cors = require('cors'); 
-const favicon = require('serve-favicon');
-const bodyParser = require('body-parser');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
-const path = require('path');
-const mongoose = require('mongoose');
 const validator = require('validator');
-const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const db = require('./db');
 
-
-const https = require('https');
-
-const keepAlive = () => {
-    const url = 'https://football-blog.onrender.com/health';
-    
-    https.get(url, (res) => {
-        console.log(`Keep-alive ping: ${res.statusCode} at ${new Date().toISOString()}`);
-    }).on('error', (err) => {
-        console.error('Keep-alive error:', err.message);
-    });
-};
-
-// Ping every 14 minutes (840000 ms)
-setInterval(keepAlive, 840000);
-
-// Initial ping
-keepAlive();
-
-console.log('Keep-alive service started. Pinging every 14 minutes.');
-
-const jwtSecret = process.env.JWT_SECRET;
 const app = express();
-const PORT = process.env.PORT || 5500;
+const PORT = Number(process.env.PORT) || 5500;
+const TOKEN_TTL = '7d';
+const isProduction = process.env.NODE_ENV === 'production';
+const rateBuckets = new Map();
 
-// Favicon
-app.use(favicon(path.join(__dirname, 'public', 'favicon.ico')));
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Frame-Options': 'DENY',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Content-Security-Policy': "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  });
+  next();
+});
+app.use(express.json({ limit: '256kb' }));
+app.get('/styles.css', (req, res) => res.sendFile(path.join(__dirname, 'styles.css')));
+app.get('/script.js', (req, res) => res.sendFile(path.join(__dirname, 'script.js')));
+app.use('/public', express.static(path.join(__dirname, 'public'), { maxAge: isProduction ? '1h' : 0, dotfiles: 'deny' }));
 
-// Connect to MongoDB
-const connectDB = async () => {
+const ARTICLE_FIELDS = `a.id, a.title, a.subtitle, a.content, a.excerpt, a.image_url AS "imageUrl", a.image_alt AS "imageAlt", a.author, a.author_id AS "authorId", a.timestamp, a.category, a.tags, a.slug, a.status, a.created_at AS "createdAt", a.updated_at AS "updatedAt", a.published_at AS "publishedAt",
+  (SELECT count(*)::int FROM public.article_likes l WHERE l.article_id = a.id) AS "likeCount",
+  (SELECT count(*)::int FROM public.comments c WHERE c.article_id = a.id AND c.status = 'visible') AS "commentCount"`;
+const PUBLISHED = "a.status = 'published'";
+
+function escapeHtml(value = '') {
+  return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+}
+function slugify(value) {
+  return value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 100) || 'football-story';
+}
+function publicUser(user) {
+  return { username: user.username, displayName: user.displayName || user.username, bio: user.bio || '', favouriteClub: user.favouriteClub || '', avatarUrl: user.avatarUrl || '', role: user.role };
+}
+function issueToken(user) {
+  return jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: TOKEN_TTL, issuer: 'goalpost-gazette', audience: 'goalpost-web' });
+}
+function cookieValue(req, name) {
+  const cookie = (req.headers.cookie || '').split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`));
+  if (!cookie) return '';
+  try { return decodeURIComponent(cookie.slice(name.length + 1)); } catch { return ''; }
+}
+function setSession(res, token) {
+  res.cookie('gg_session', token, { httpOnly: true, secure: isProduction, sameSite: 'strict', path: '/', maxAge: 7 * 24 * 60 * 60 * 1000 });
+}
+function auth(req, res, next) {
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) return res.status(503).json({ error: 'Sign-in is not configured yet.' });
+  const bearer = req.get('authorization');
+  const token = cookieValue(req, 'gg_session') || (bearer && bearer.startsWith('Bearer ') ? bearer.slice(7) : '');
+  if (!token) return res.status(401).json({ error: 'Sign in to continue.' });
   try {
-    const conn = await mongoose.connect(process.env.MONGODB_URI, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-    });
-  } catch (error) {}
-};
+    const claims = jwt.verify(token, process.env.JWT_SECRET, { issuer: 'goalpost-gazette', audience: 'goalpost-web' });
+    req.authUserId = claims.sub;
+    next();
+  } catch { return res.status(401).json({ error: 'Your session has expired. Please sign in again.' }); }
+}
+function sameOrigin(req, res, next) {
+  const origin = req.get('origin');
+  if (origin && origin !== `${req.protocol}://${req.get('host')}`) return res.status(403).json({ error: 'Request origin could not be verified.' });
+  next();
+}
+function rateLimit(bucketName, limit, durationMs) {
+  return (req, res, next) => {
+    const key = `${bucketName}:${req.ip}`;
+    const now = Date.now();
+    const record = rateBuckets.get(key) || { count: 0, until: now + durationMs };
+    if (now >= record.until) { record.count = 0; record.until = now + durationMs; }
+    record.count += 1;
+    rateBuckets.set(key, record);
+    if (rateBuckets.size > 5000) for (const [bucket, value] of rateBuckets) if (now >= value.until) rateBuckets.delete(bucket);
+    if (record.count > limit) return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+    next();
+  };
+}
+const authRateLimit = rateLimit('auth', 30, 15 * 60 * 1000);
+const communityRateLimit = rateLimit('community', 40, 10 * 60 * 1000);
+function requireDb(req, res, next) {
+  if (!db.isConnected()) return res.status(503).json({ error: 'The story desk is unavailable. Check the Supabase connection and try again.' });
+  next();
+}
+function asyncRoute(handler) {
+  return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+}
+async function articleByIdOrSlug(value, extra = '') {
+  const result = await db.query(`SELECT ${ARTICLE_FIELDS} FROM public.articles a WHERE (a.id = $1 OR a.slug = $1) ${extra} LIMIT 1`, [value]);
+  return result.rows[0] || null;
+}
+function articleUrl(article) { return `/article/${encodeURIComponent(article.slug || article.id)}`; }
 
-connectDB().then(() => {
-  app.listen(PORT, () => {
-    console.log(`Listening on port ${PORT}`);
-  });
+app.get('/api/health', (req, res) => res.json({ status: 'ok', database: db.isConnected() ? 'connected' : 'disconnected' }));
+
+app.post('/api/register', sameOrigin, authRateLimit, requireDb, asyncRoute(async (req, res) => {
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) return res.status(503).json({ error: 'Sign-in is not configured yet.' });
+  const username = String(req.body.username || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  if (!/^[a-z0-9_]{3,30}$/.test(username)) return res.status(400).json({ error: 'Use 3–30 letters, numbers or underscores for your username.' });
+  if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'Choose a password between 10 and 128 characters.' });
+  const id = crypto.randomUUID();
+  const hash = await bcrypt.hash(password, 12);
+  const result = await db.query(`INSERT INTO public.profiles (id, username, password_hash, display_name, role)
+    VALUES ($1, $2, $3, $2, 'member') ON CONFLICT (username) DO NOTHING
+    RETURNING id, username, display_name AS "displayName", bio, favourite_club AS "favouriteClub", avatar_url AS "avatarUrl", role`, [id, username, hash]);
+  if (!result.rowCount) return res.status(409).json({ error: 'That username is already in use.' });
+  setSession(res, issueToken({ id }));
+  res.status(201).json({ user: publicUser(result.rows[0]) });
+}));
+
+app.post('/api/login', sameOrigin, authRateLimit, requireDb, asyncRoute(async (req, res) => {
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) return res.status(503).json({ error: 'Sign-in is not configured yet.' });
+  const username = String(req.body.username || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const result = await db.query(`SELECT id, username, password_hash, display_name AS "displayName", bio, favourite_club AS "favouriteClub", avatar_url AS "avatarUrl", role FROM public.profiles WHERE lower(username) = $1 LIMIT 1`, [username]);
+  const user = result.rows[0];
+  if (!user || !await bcrypt.compare(password, user.password_hash)) return res.status(401).json({ error: 'Username or password was not recognized.' });
+  setSession(res, issueToken(user));
+  res.json({ user: publicUser(user) });
+}));
+app.post('/api/logout', sameOrigin, (req, res) => { res.clearCookie('gg_session', { httpOnly: true, secure: isProduction, sameSite: 'strict', path: '/' }); res.status(204).end(); });
+app.get('/api/me', auth, requireDb, asyncRoute(async (req, res) => {
+  const result = await db.query(`SELECT id, username, display_name AS "displayName", bio, favourite_club AS "favouriteClub", avatar_url AS "avatarUrl", role FROM public.profiles WHERE id = $1`, [req.authUserId]);
+  if (!result.rows[0]) return res.status(401).json({ error: 'Account not found.' });
+  res.json({ user: publicUser(result.rows[0]) });
+}));
+app.put('/api/me', auth, sameOrigin, requireDb, asyncRoute(async (req, res) => {
+  const displayName = req.body.displayName === undefined ? undefined : String(req.body.displayName).trim();
+  if (displayName !== undefined && (displayName.length < 2 || displayName.length > 60)) return res.status(400).json({ error: 'Display name must be between 2 and 60 characters.' });
+  const bio = req.body.bio === undefined ? undefined : String(req.body.bio).trim().slice(0, 500);
+  const club = req.body.favouriteClub === undefined ? undefined : String(req.body.favouriteClub).trim().slice(0, 60);
+  const avatar = req.body.avatarUrl === undefined ? undefined : String(req.body.avatarUrl).trim();
+  if (avatar && !validator.isURL(avatar, { protocols: ['https'], require_protocol: true })) return res.status(400).json({ error: 'Profile image must use a valid HTTPS URL.' });
+  const result = await db.query(`UPDATE public.profiles SET display_name = coalesce($2, display_name), bio = coalesce($3, bio), favourite_club = coalesce($4, favourite_club), avatar_url = coalesce($5, avatar_url) WHERE id = $1 RETURNING id, username, display_name AS "displayName", bio, favourite_club AS "favouriteClub", avatar_url AS "avatarUrl", role`, [req.authUserId, displayName ?? null, bio ?? null, club ?? null, avatar ?? null]);
+  if (!result.rows[0]) return res.status(401).json({ error: 'Account not found.' });
+  res.json({ user: publicUser(result.rows[0]) });
+}));
+app.get('/api/my/articles', auth, requireDb, asyncRoute(async (req, res) => {
+  const result = await db.query(`SELECT id, title, status, slug, updated_at AS "updatedAt", category FROM public.articles WHERE author_id = $1 ORDER BY updated_at DESC LIMIT 50`, [req.authUserId]);
+  res.json({ items: result.rows });
+}));
+app.get('/api/my/saved', auth, requireDb, asyncRoute(async (req, res) => {
+  const result = await db.query(`SELECT a.id, a.title, a.excerpt, a.image_url AS "imageUrl", a.author, a.category, a.slug, a.published_at AS "publishedAt" FROM public.bookmarks b JOIN public.articles a ON a.id = b.article_id WHERE b.user_id = $1 AND a.status = 'published' ORDER BY b.created_at DESC LIMIT 50`, [req.authUserId]);
+  res.json({ items: result.rows });
+}));
+
+app.get('/api/articles', requireDb, asyncRoute(async (req, res) => {
+  const page = Math.min(Math.max(Number.parseInt(req.query.page, 10) || 1, 1), 10000);
+  const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 12, 1), 30);
+  const params = [];
+  const where = [PUBLISHED];
+  if (req.query.category) { params.push(String(req.query.category).slice(0, 48)); where.push(`a.category = $${params.length}`); }
+  if (req.query.q) { params.push(String(req.query.q).slice(0, 100)); where.push(`to_tsvector('simple', coalesce(a.title,'') || ' ' || coalesce(a.excerpt,'') || ' ' || coalesce(a.content,'')) @@ websearch_to_tsquery('simple', $${params.length})`); }
+  const whereSql = where.join(' AND ');
+  const order = req.query.sort === 'popular' ? `"likeCount" DESC, "commentCount" DESC, a.published_at DESC NULLS LAST` : 'a.published_at DESC NULLS LAST, a.created_at DESC';
+  const totalResult = await db.query(`SELECT count(*)::int AS total FROM public.articles a WHERE ${whereSql}`, params);
+  params.push(limit, (page - 1) * limit);
+  const result = await db.query(`SELECT ${ARTICLE_FIELDS} FROM public.articles a WHERE ${whereSql} ORDER BY ${order} LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
+  const total = totalResult.rows[0].total;
+  res.json({ items: result.rows, page, limit, total, hasMore: page * limit < total });
+}));
+app.get('/api/articles/:id', requireDb, asyncRoute(async (req, res) => {
+  const article = await articleByIdOrSlug(req.params.id, `AND ${PUBLISHED}`);
+  if (!article) return res.status(404).json({ error: 'This story could not be found.' });
+  const comments = await db.query(`SELECT id, author, body, created_at AS "createdAt", parent_id AS "parentId" FROM public.comments WHERE article_id = $1 AND status = 'visible' ORDER BY created_at ASC LIMIT 200`, [article.id]);
+  res.json({ ...article, comments: comments.rows });
+}));
+app.post('/api/articles', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+  const title = String(req.body.title || '').trim();
+  const content = String(req.body.content || '').trim();
+  if (title.length < 8 || title.length > 140) return res.status(400).json({ error: 'Headlines must be between 8 and 140 characters.' });
+  if (content.length < 50 || content.length > 100000) return res.status(400).json({ error: 'Stories must contain at least 50 characters and stay under 100,000.' });
+  const imageUrl = String(req.body.imageUrl || '').trim();
+  if (imageUrl && (!validator.isURL(imageUrl, { protocols: ['https'], require_protocol: true }) || imageUrl.length > 1000)) return res.status(400).json({ error: 'Use a valid HTTPS cover image URL.' });
+  const userResult = await db.query(`SELECT username, display_name AS "displayName" FROM public.profiles WHERE id = $1`, [req.authUserId]);
+  if (!userResult.rows[0]) return res.status(401).json({ error: 'Sign in to continue.' });
+  const user = userResult.rows[0];
+  const id = crypto.randomUUID();
+  const slug = `${slugify(title)}-${id.slice(0, 8)}`;
+  const status = req.body.status === 'published' ? 'published' : 'draft';
+  const now = new Date();
+  const result = await db.query(`INSERT INTO public.articles (id,title,subtitle,content,excerpt,image_url,image_alt,author,author_id,timestamp,category,tags,slug,status,created_at,updated_at,published_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16)
+    RETURNING id,title,subtitle,content,excerpt,image_url AS "imageUrl",image_alt AS "imageAlt",author,author_id AS "authorId",timestamp,category,tags,slug,status,created_at AS "createdAt",updated_at AS "updatedAt",published_at AS "publishedAt"`,
+  [id, title, String(req.body.subtitle || '').slice(0, 240), content, String(req.body.excerpt || content.slice(0, 220)).slice(0, 300), imageUrl, String(req.body.imageAlt || '').slice(0, 200), user.displayName || user.username, req.authUserId, now.toISOString(), String(req.body.category || 'Football').slice(0, 48), Array.isArray(req.body.tags) ? req.body.tags.slice(0, 8).map((tag) => String(tag).slice(0, 32)) : [], slug, status, now, status === 'published' ? now : null]);
+  res.status(201).json({ article: result.rows[0] });
+}));
+app.put('/api/articles/:id', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+  const existing = await db.query('SELECT id FROM public.articles WHERE id = $1 AND author_id = $2', [req.params.id, req.authUserId]);
+  if (!existing.rowCount) return res.status(404).json({ error: 'Story not found.' });
+  const title = req.body.title === undefined ? null : String(req.body.title).trim();
+  const content = req.body.content === undefined ? null : String(req.body.content).trim();
+  if (title !== null && (title.length < 8 || title.length > 140)) return res.status(400).json({ error: 'Headlines must be between 8 and 140 characters.' });
+  if (content !== null && (content.length < 50 || content.length > 100000)) return res.status(400).json({ error: 'Stories must contain at least 50 characters and stay under 100,000.' });
+  const imageUrl = req.body.imageUrl === undefined ? null : String(req.body.imageUrl).trim();
+  if (imageUrl && !validator.isURL(imageUrl, { protocols: ['https'], require_protocol: true })) return res.status(400).json({ error: 'Use a valid HTTPS cover image URL.' });
+  const status = ['draft','published','archived'].includes(req.body.status) ? req.body.status : null;
+  const result = await db.query(`UPDATE public.articles SET title = coalesce($3,title), subtitle = coalesce($4,subtitle), content = coalesce($5,content), excerpt = coalesce($6,excerpt), image_url = coalesce($7,image_url), image_alt = coalesce($8,image_alt), category = coalesce($9,category), status = coalesce($10,status), slug = CASE WHEN $3 IS NULL THEN slug ELSE $11 END, updated_at = now(), published_at = CASE WHEN $10 = 'published' AND status <> 'published' THEN now() ELSE published_at END WHERE id = $1 AND author_id = $2 RETURNING *`,
+    [req.params.id, req.authUserId, title, req.body.subtitle === undefined ? null : String(req.body.subtitle).slice(0,240), content, req.body.excerpt === undefined ? null : String(req.body.excerpt).slice(0,300), imageUrl, req.body.imageAlt === undefined ? null : String(req.body.imageAlt).slice(0,200), req.body.category === undefined ? null : String(req.body.category).slice(0,48), status, title ? `${slugify(title)}-${crypto.randomUUID().slice(0,8)}` : null]);
+  res.json({ article: result.rows[0] });
+}));
+app.delete('/api/articles/:id', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+  const result = await db.query('DELETE FROM public.articles WHERE id = $1 AND author_id = $2', [req.params.id, req.authUserId]);
+  if (!result.rowCount) return res.status(404).json({ error: 'Story not found.' });
+  res.status(204).end();
+}));
+
+app.post('/api/articles/:id/like', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+  const article = await db.query(`SELECT id FROM public.articles WHERE id = $1 AND status = 'published'`, [req.params.id]);
+  if (!article.rowCount) return res.status(404).json({ error: 'Story not found.' });
+  const existing = await db.query('DELETE FROM public.article_likes WHERE article_id = $1 AND user_id = $2 RETURNING article_id', [req.params.id, req.authUserId]);
+  const liked = !existing.rowCount;
+  if (liked) await db.query('INSERT INTO public.article_likes (article_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.params.id, req.authUserId]);
+  const count = await db.query('SELECT count(*)::int AS count FROM public.article_likes WHERE article_id = $1', [req.params.id]);
+  res.json({ liked, count: count.rows[0].count });
+}));
+app.post('/api/articles/:id/bookmark', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+  const article = await db.query(`SELECT id FROM public.articles WHERE id = $1 AND status = 'published'`, [req.params.id]);
+  if (!article.rowCount) return res.status(404).json({ error: 'Story not found.' });
+  const existing = await db.query('DELETE FROM public.bookmarks WHERE article_id = $1 AND user_id = $2 RETURNING article_id', [req.params.id, req.authUserId]);
+  const saved = !existing.rowCount;
+  if (saved) await db.query('INSERT INTO public.bookmarks (article_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.params.id, req.authUserId]);
+  res.json({ saved });
+}));
+app.post('/api/articles/:id/comments', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+  const body = String(req.body.body || '').trim();
+  if (body.length < 2 || body.length > 2000) return res.status(400).json({ error: 'Comments must be between 2 and 2,000 characters.' });
+  const [article, user] = await Promise.all([
+    db.query(`SELECT id FROM public.articles WHERE id = $1 AND status = 'published'`, [req.params.id]),
+    db.query('SELECT username,display_name AS "displayName" FROM public.profiles WHERE id = $1', [req.authUserId]),
+  ]);
+  if (!article.rowCount || !user.rowCount) return res.status(404).json({ error: 'Story not found.' });
+  const result = await db.query(`INSERT INTO public.comments (id,article_id,author_id,author,body) VALUES ($1,$2,$3,$4,$5) RETURNING id,author,body,created_at AS "createdAt"`, [crypto.randomUUID(), req.params.id, req.authUserId, user.rows[0].displayName || user.rows[0].username, body]);
+  res.status(201).json({ comment: result.rows[0] });
+}));
+
+app.get('/api/writers/:username', requireDb, asyncRoute(async (req, res) => {
+  const result = await db.query(`SELECT id,username,display_name AS "displayName",bio,favourite_club AS "favouriteClub",avatar_url AS "avatarUrl",role,created_at AS "createdAt" FROM public.profiles WHERE lower(username) = lower($1)`, [req.params.username]);
+  const user = result.rows[0];
+  if (!user) return res.status(404).json({ error: 'Writer not found.' });
+  const [articles, followers] = await Promise.all([
+    db.query(`SELECT ${ARTICLE_FIELDS} FROM public.articles a WHERE a.author_id = $1 AND ${PUBLISHED} ORDER BY a.published_at DESC NULLS LAST LIMIT 12`, [user.id]),
+    db.query('SELECT count(*)::int AS count FROM public.follows WHERE following_id = $1', [user.id]),
+  ]);
+  res.json({ user: { ...publicUser(user), followerCount: followers.rows[0].count }, articles: articles.rows });
+}));
+app.post('/api/writers/:username/follow', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+  const target = await db.query('SELECT id FROM public.profiles WHERE lower(username) = lower($1)', [req.params.username]);
+  if (!target.rowCount || target.rows[0].id === req.authUserId) return res.status(400).json({ error: 'That writer cannot be followed.' });
+  const existing = await db.query('DELETE FROM public.follows WHERE follower_id = $1 AND following_id = $2 RETURNING follower_id', [req.authUserId, target.rows[0].id]);
+  const following = !existing.rowCount;
+  if (following) await db.query('INSERT INTO public.follows (follower_id,following_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.authUserId, target.rows[0].id]);
+  res.json({ following });
+}));
+
+app.get('/post/:id', (req, res) => res.redirect(308, `/article/${encodeURIComponent(req.params.id)}`));
+app.get('/article/:id', asyncRoute(async (req, res) => {
+  if (!db.isConnected()) return res.sendFile(path.join(__dirname, 'index.html'));
+  const article = await articleByIdOrSlug(req.params.id, `AND ${PUBLISHED}`);
+  if (!article) return res.status(404).sendFile(path.join(__dirname, '404.html'));
+  const title = escapeHtml(article.title);
+  const description = escapeHtml(article.excerpt || article.content.slice(0, 180));
+  const image = validator.isURL(article.imageUrl || '', { protocols: ['https'], require_protocol: true }) ? escapeHtml(article.imageUrl) : '';
+  const body = escapeHtml(article.content).split(/\n\s*\n/).map((paragraph) => `<p>${paragraph.replace(/\n/g, '<br>')}</p>`).join('');
+  const canonical = `${req.protocol}://${req.get('host')}${articleUrl(article)}`;
+  const structured = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Article', headline: article.title, description: article.excerpt || article.content.slice(0,180), datePublished: article.publishedAt || article.createdAt, dateModified: article.updatedAt || article.createdAt, author: { '@type': 'Person', name: article.author }, image: image || undefined, mainEntityOfPage: canonical }).replace(/</g, '\\u003c');
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="${description}"><link rel="canonical" href="${escapeHtml(canonical)}"><meta property="og:type" content="article"><meta property="og:title" content="${title} — Goalpost Gazette"><meta property="og:description" content="${description}">${image ? `<meta property="og:image" content="${image}">` : ''}<title>${title} — Goalpost Gazette</title><script type="application/ld+json">${structured}</script><link rel="stylesheet" href="/styles.css"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet"><script src="/script.js" defer></script></head><body><header class="site-header"><div class="header-inner"><a class="wordmark" href="/" aria-label="Goalpost Gazette home"><span class="wordmark-mark">G<span>G</span></span><span class="wordmark-name">GOALPOST<br>GAZETTE</span></a><div class="header-actions"><a class="button button-outline" href="/#latest">Explore stories</a><button class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to light theme" title="Switch theme"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg></button><button class="button button-lime" data-action="write">Write a story ↗</button><button class="button button-outline" id="account-button" data-action="account">Sign in</button></div></div></header><main id="article-main" class="article-page"><a class="back-link" href="/">← Back to stories</a><p class="eyebrow">${escapeHtml(article.category || 'Football')}</p><h1>${title}</h1>${article.subtitle ? `<p class="article-subtitle">${escapeHtml(article.subtitle)}</p>` : ''}<p class="article-byline">By ${escapeHtml(article.author)} · ${escapeHtml(article.timestamp || '')}</p>${image ? `<img class="article-cover" src="${image}" alt="${escapeHtml(article.imageAlt || article.title)}">` : ''}<article class="article-body">${body}</article></main><div id="overlay-root"></div></body></html>`;
+  res.type('html').send(html);
+}));
+app.get('/robots.txt', (req, res) => res.type('text/plain').send('User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /write\nDisallow: /account\nSitemap: /sitemap.xml\n'));
+app.get('/sitemap.xml', asyncRoute(async (req, res) => {
+  const origin = `${req.protocol}://${req.get('host')}`;
+  const result = db.isConnected() ? await db.query(`SELECT id,slug,updated_at AS "updatedAt" FROM public.articles WHERE status = 'published' ORDER BY published_at DESC NULLS LAST LIMIT 1000`) : { rows: [] };
+  const urls = [`<url><loc>${escapeHtml(origin)}/</loc></url>`, ...result.rows.map((article) => `<url><loc>${escapeHtml(origin)}${articleUrl(article)}</loc><lastmod>${new Date(article.updatedAt).toISOString()}</lastmod></url>`)].join('');
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`);
+}));
+app.get('/privacy', (req, res) => res.sendFile(path.join(__dirname, 'privacy.html')));
+app.get('/terms', (req, res) => res.sendFile(path.join(__dirname, 'terms.html')));
+app.get('/community-guidelines', (req, res) => res.sendFile(path.join(__dirname, 'community-guidelines.html')));
+app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
+app.use((err, req, res, next) => {
+  console.error(err.message);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ error: 'Something went wrong. Please try again.' });
 });
 
-// MongoDB Models
-const Post = mongoose.model(
-  'Post',
-  new mongoose.Schema({
-    title: String,
-    content: String,
-    imageUrl: String,
-    author: String,
-    timestamp: String,
-  })
-);
-
-const User = mongoose.model(
-  'User',
-  new mongoose.Schema({
-    username: String,
-    password: String,
-    role: String,
-  })
-);
-
-// Middleware
-app.use(cors({ origin: '*' }));
-app.use(bodyParser.json());
-app.use(express.static(path.join(__dirname)));
-
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'index.html'));
-});
-
-// JWT Authentication Middleware
-const authenticateJWT = (req, res, next) => {
-  const token = req.headers.authorization.split(' ')[1];
-
-  if (token) {
-    jwt.verify(token, jwtSecret, (err, user) => {
-      if (err) {
-        console.error('JWT Verification Error', err.message);
-        return res.sendStatus(403);
-      }
-      req.user = user;
-      next();
-    });
-  } else {
-    console.error('Token is missing');
-    res.sendStatus(401);
+async function start() {
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) console.warn('JWT_SECRET is missing or too short; authentication endpoints will be unavailable until it is configured.');
+  if (!db.isConfigured()) console.warn('SUPABASE_DB_URL is missing. Run supabase/schema.sql and configure the database connection in .env.');
+  else {
+    try { await db.connect(); console.log('Supabase Postgres connected.'); }
+    catch (error) { console.error(`Supabase connection failed: ${error.message}`); }
   }
-};
-
-// User registration
-app.post('/register', async (req, res) => {
-  const { username, password, role } = req.body;
-
-  // Sanitze and validate user input
-  const sanitizedUsername = validator.escape(username);
-  const sanitizedPassword = validator.escape(password);
-
-  // Ensure valid input data
-  if (!sanitizedUsername || !sanitizedPassword) {
-    return res.status(400).send({ error: 'Invalid input data' });
-  }
-
-  const hashedPassword = await bcrypt.hash(sanitizedPassword, 10);
-
-  const newUser = new User({
-    username: sanitizedUsername,
-    password: hashedPassword,
-    role,
-  });
-
-  await newUser.save();
-  res.status(201).send({ success: true });
-});
-
-// User login
-app.post('/login', async (req, res) => {
-  const { username, password } = req.body;
-
-  // Sanitze and validate user input
-  const sanitizedUsername = validator.escape(username);
-  const sanitizedPassword = validator.escape(password);
-
-  // Ensure valid input data
-  if (!sanitizedUsername || !sanitizedPassword) {
-    return res.status(400).send({ error: 'Invalid input data' });
-  }
-
-  const user = await User.findOne({ username: sanitizedUsername });
-
-  if (user) {
-    if (bcrypt.compare(password, user.password)) {
-      const accessToken = jwt.sign(
-        { username: user.username, role: user.role },
-        process.env.JWT_SECRET,
-        {
-          expiresIn: '24h',
-        }
-      );
-      res
-        .status(200)
-        .send({ success: true, token: accessToken, role: user.role });
-    } else {
-      res.status(401).send({ success: false });
-    }
-  } else {
-    res.status(401).send({ success: false });
-  }
-});
-
-// Read all posts
-app.get('/posts', async (req, res) => {
-  const posts = await Post.find();
-  res.status(200).send(posts);
-});
-
-app.post('/posts', authenticateJWT, async (req, res) => {
-  if (req.user.role === 'admin') {
-    const { title, content, imageUrl, author, timestamp } = req.body;
-
-    const newPost = new Post({
-      title,
-      content,
-      imageUrl,
-      author,
-      timestamp,
-    });
-
-    newPost
-      .save()
-      .then((savedPost) => {
-        res.status(201).send(savedPost);
-      })
-      .catch((error) => {
-        res.status(500).send({ error: 'Internal Server Error' });
-      });
-  } else {
-    res.sendStatus(403);
-  }
-});
-
-app.get('/post/:id', async (req, res) => {
-  const postId = req.params.id;
-  const post = await Post.findById(postId);
-  if (!post) {
-    return res.status(404).send('Post not found');
-  }
-
-   // Provide default timestamp if missing
-  const postTimestamp = post.timestamp || new Date().toLocaleDateString(undefined, {
-    weekday: 'long',
-    year: 'numeric', 
-    month: 'long',
-    day: 'numeric',
-  });
-
-  // Read the HTML template from the file
-  fs.readFile(path.join(__dirname, 'post-detail.html'), 'utf8', (err, data) => {
-    if (err) {
-      console.error(err);
-      return res.status(500).send('Internal Server Error');
-    }
-
-    // Replace placeholders in th HTML with actual post data
-    const postDetailHtml = data
-      .replace(/\${post.imageUrl}/g, post.imageUrl)
-      .replace(/\${post.title}/g, post.title)
-      .replace(/\${post.timestamp}/g, post.timestamp)
-      .replace(/\${post.author}/g, post.author)
-      .replace(/\${post.content}/g, post.content);
-
-    res.status(200).send(postDetailHtml);
-  });
-});
-
-// Delete post
-app.delete('/posts/:id', authenticateJWT, async (req, res) => {
-  if (req.user.role == 'admin') {
-    try {
-      await Post.findByIdAndDelete(req.params.id);
-      res.status(200).send({ message: 'Post deleted' });
-    } catch (error) {
-      res.status(500).send({ error: 'Internal Server Error' });
-    }
-  } else {
-    res.status(403).send({ error: 'Forbidden' });
-  }
-});
-
-// Update Post
-app.put('/posts/:id', authenticateJWT, async (req, res) => {
-  const { title, content } = req.body;
-  const postId = req.params.id;
-
-  try {
-    const post = await Post.findById(postId);
-
-    if (!post) {
-      return res.status(404).send({ error: 'Post not found' });
-    }
-
-    if (req.user.role === 'admin') {
-      post.title = title;
-      post.content = content;
-      await post.save();
-      res.status(200).send(post);
-    } else {
-      res.status(403).send({ error: 'Forbidden' });
-    }
-  } catch (error) {
-    res.status(500).send({ error: 'Internal Server Error' });
-  }
-});
+  if (isProduction) app.set('trust proxy', 1);
+  app.listen(PORT, () => console.log(`Goalpost Gazette listening on port ${PORT}`));
+}
+if (require.main === module) start();
+module.exports = { app, start };

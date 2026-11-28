@@ -1,725 +1,220 @@
-// Client
+'use strict';
 
-// Get stored data
-let storedToken = localStorage.getItem('jwtToken');
-let storedUsername = localStorage.getItem('username');
+(() => {
+  const grid = document.getElementById('story-grid');
+  const state = { page: 1, hasMore: false, loading: false, query: '', category: '', user: null, articleId: window.location.pathname.startsWith('/article/') ? window.location.pathname.split('/').pop() : null };
+  const overlayRoot = document.getElementById('overlay-root');
+  let searchTimer;
 
-// Set the username in the HTML
-const usernameElement = document.getElementById('username');
-usernameElement.textContent = storedUsername;
-
-// Load page and event listeners
-document.addEventListener('DOMContentLoaded', () => {
-  const baseUrl = window.location.origin;
-  fetchPosts(baseUrl);
-
-  if (storedToken) {
-    const storedRole = localStorage.getItem('userRole');
-    if (storedRole == 'admin') {
-      showAdminFeatures();
-    }
-  }
-
-  const form = document.getElementById('new-post-form');
-  if (form) {
-    form.addEventListener('submit', (event) => createPost(event, baseUrl));
-  }
-
-  const loginForm = document.getElementById('login-form');
-  loginForm.addEventListener('submit', (event) => loginUser(event, baseUrl));
-
-  const registerForm = document.getElementById('register-form');
-  registerForm.addEventListener('submit', (event) =>
-    registerUser(event, baseUrl)
-  );
-});
-
-// Post details
-const postDetailContainer = document.getElementById('post-detail-container');
-
-// Add a listener for detail page
-window.addEventListener('load', () => {
-  const urlParams = new URLSearchParams(window.location.search);
-  const postId = urlParams.get('post');
-  if (postId) {
-    showPostDetail(postId);
-  }
-});
-
-// Fetch posts
-async function fetchPosts(baseUrl) {
-  const res = await fetch(`${baseUrl}/posts`);
-  const data = await res.json();
-  const postsList = document.getElementById('posts-list');
-  const isAdmin = localStorage.getItem('userRole') === 'admin';
-
-  if (postsList) {
-    postsList.innerHTML = data
-      .map((post, index) => {
-        const deleteButtonStyle = isAdmin ? '' : 'display: none';
-        const updateButtonStyle = isAdmin ? '' : 'display: none';
-
-        return `
-      <div id="${post._id}" class="post">
-          <img src="${post.imageUrl}" alt="Image" />
-          <div class="post-title">
-            ${
-              index === 0
-                ? `<h1><a href="/post/${post._id}">${post.title}</a></h1>`
-                : `<h3><a href="/post/${post._id}">${post.title}</a></h3>`
-            }
-          </div>
-          ${
-            index === 0
-              ? `<span><p>${post.author}</p><p>${post.timestamp}</p></span>`
-              : ''
-          }
-          <div id="admin-buttons">
-            <button class="btn" style="${deleteButtonStyle}" onclick="deletePost('${
-          post._id
-        }', '${baseUrl}')">Delete</button>
-            <button class="btn" style="${updateButtonStyle}" onclick="showUpdateForm('${
-          post._id
-        }', '${post.title}', '${post.content}')">Update</button>
-          </div>
-          ${index === 0 ? '<hr>' : ''}
-          ${index === 0 ? '<h2>All Articles</h2>' : ''}
-        </div>
-      `;
-      })
-      .join('');
-  }
-}
-
-async function createPost(event, baseUrl) {
-  event.preventDefault();
-  const titleInput = document.getElementById('title');
-  const contentInput = document.getElementById('content');
-  const imageUrlInput = document.getElementById('image-url');
-
-  // Get the values from the input fields
-  const title = titleInput.value;
-  const content = contentInput.value;
-  const imageUrl = imageUrlInput.value;
-
-  // Ensure that inputs are not empty
-  if (!title || !content || !imageUrl) {
-    alert('Please fill in all fields 1.');
-    return;
-  }
-
-  const newPost = {
-    title,
-    content,
-    imageUrl,
-    author: storedUsername,
-    timestamp: new Date().toLocaleDateString(undefined, {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    }),
+  const escape = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+  const dateLabel = (value) => { const date = value ? new Date(value) : null; return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''; };
+  const toast = (message) => {
+    let region = document.querySelector('.toast-region');
+    if (!region) { region = document.createElement('div'); region.className = 'toast-region'; region.setAttribute('role', 'status'); region.setAttribute('aria-live', 'polite'); document.body.append(region); }
+    const item = document.createElement('div'); item.className = 'toast'; item.textContent = message; region.append(item); setTimeout(() => item.remove(), 3200);
   };
-
-  const headers = new Headers({
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${storedToken}`,
-  });
-  const requestOptions = {
-    method: 'POST',
-    headers: headers,
-    body: JSON.stringify(newPost),
-  };
-
-  try {
-    const response = await fetch(`${baseUrl}/posts`, requestOptions);
-    if (!response.ok) {
-      const storedRole = localStorage.getItem('userRole');
-      console.error(`Error creating the post: HTTP Status ${response.status}`);
-    } else {
-      // Clear the input data
-      titleInput.value = '';
-      contentInput.value = '';
-      imageUrlInput.value = '';
-      alert('Create post successful!');
-    }
-  } catch (error) {
-    console.error('An errro occured during the fetch:', error);
-    alert('Create post failed.');
+  async function api(url, options = {}) {
+    const response = await fetch(url, { credentials: 'same-origin', ...options, headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) } });
+    if (response.status === 204) return null;
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+    return data;
   }
-  fetchPosts(baseUrl);
-}
-
-// Delete Post
-async function deletePost(postId, baseUrl) {
-  const deleteUrl = `${baseUrl}/posts/${postId}`;
-  try {
-    const response = await fetch(deleteUrl, {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${storedToken}`,
-      },
-    });
-
-    if (response.ok) {
-      alert('Delete post successful!');
-      fetchPosts(baseUrl);
-    } else {
-      alert('Delete post failed.');
-    }
-  } catch (error) {
-    console.error(`Error while deleting post: ${error}`);
-    alert('Delete post failed.');
+  function updateAccountButton() {
+    const button = document.getElementById('account-button');
+    if (!button) return;
+    button.textContent = state.user ? (state.user.displayName || state.user.username) : 'Sign in';
+    button.setAttribute('aria-label', state.user ? `Account: ${state.user.displayName || state.user.username}` : 'Sign in');
   }
-}
-
-// Update form
-function showUpdateForm(postId, title, content) {
-  const updateForm = `
-    <form id="update-form">
-        <input type="text" id="update-title" value="${title}" />
-        <textarea id="update-content">${content}</textarea>
-        <button type="submit">Update post</button>
-    </form>
-    `;
-
-  const postElement = document.getElementById(postId);
-  postElement.innerHTML += updateForm;
-
-  const form = document.getElementById('update-form');
-  form.addEventListener('submit', (event) => updatePost(event, postId));
-}
-
-// Update post
-async function updatePost(event, postId) {
-  event.preventDefault();
-  const title = document.getElementById('update-title').value;
-  const content = document.getElementById('update-content').value;
-  const baseUrl = window.location.origin;
-
-  // ensure that inputs are not empty
-  if (!title || !content) {
-    alert('Please fill in all fields 2.');
-    return;
+  async function loadSession() {
+    try { const data = await api('/api/me'); state.user = data.user; }
+    catch { state.user = null; }
+    updateAccountButton();
   }
-
-  const updatedPost = {
-    title,
-    content,
-  };
-
-  try {
-    const response = await fetch(`${baseUrl}/posts/${postId}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${storedToken}`,
-      },
-      body: JSON.stringify(updatedPost),
-    });
-
-    if (response.ok) {
-      alert('Update post successful!');
-      fetchPosts(baseUrl);
-    } else {
-      alert('Update post failed.');
-    }
-  } catch (error) {
-    console.error('An error occured during the fetch', error);
-    alert('Update post failed.');
+  function storyCard(article, index) {
+    const title = escape(article.title || 'Untitled story');
+    const slug = encodeURIComponent(article.slug || article._id);
+    const cover = article.imageUrl ? `<img src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="${index < 2 ? 'eager' : 'lazy'}" decoding="async">` : '<span class="story-placeholder" aria-hidden="true"></span>';
+    return `<article class="story-card" style="--i:${index % 8}"><a class="story-cover" href="/article/${slug}" aria-label="Read: ${title}">${cover}<span class="story-label">${escape(article.category || 'Football')}</span></a><p class="story-meta">${escape(article.category || 'Football')} <b></b> ${escape(dateLabel(article.publishedAt || article.createdAt || article.timestamp))}</p><h3 class="story-title"><a href="/article/${slug}">${title}</a></h3>${article.excerpt ? `<p class="story-excerpt">${escape(article.excerpt)}</p>` : ''}<div class="story-byline"><span>By <span>${escape(article.author || 'Gazette contributor')}</span></span><div class="story-card-actions"><button class="mini-action" data-save="${escape(article._id)}" aria-label="Save ${title}">♡ Save</button><span>${article.likeCount || 0} likes</span></div></div></article>`;
   }
-}
-
-// Fixed register user function with proper error positioning
-async function registerUser(event, baseUrl) {
-  event.preventDefault();
-  
-  const usernameInput = document.getElementById('register-username');
-  const passwordInput = document.getElementById('register-password');
-  const roleInput = document.getElementById('register-role');
-
-  const username = usernameInput.value.trim();
-  const password = passwordInput.value;
-  const role = roleInput.value;
-
-  // Clear previous error styling and messages
-  clearAllErrors();
-
-  // Enhanced client-side validation
-  let hasError = false;
-
-  // Username validation
-  if (!username) {
-    showInputError(usernameInput, 'Username is required');
-    hasError = true;
-  } else if (username.length < 3 || username.length > 30) {
-    showInputError(usernameInput, 'Username must be between 3 and 30 characters');
-    hasError = true;
-  } else if (!/^[a-zA-Z0-9_]+$/.test(username)) {
-    showInputError(usernameInput, 'Username can only contain letters, numbers, and underscores');
-    hasError = true;
+  function showEmpty(message) {
+    grid.innerHTML = `<div class="story-empty"><div><h3>${escape(message)}</h3><p>There are no published stories matching this view yet.</p></div><button class="button button-lime" data-action="write">Be the first to write <span aria-hidden="true">↗</span></button></div>`;
   }
-
-  // Password validation
-  if (!password) {
-    showInputError(passwordInput, 'Password is required');
-    hasError = true;
-  } else if (password.length < 6) {
-    showInputError(passwordInput, 'Password must be at least 6 characters long');
-    hasError = true;
-  }
-
-  // Role validation
-  if (!role) {
-    showInputError(roleInput, 'Please select a role');
-    hasError = true;
-  }
-
-  if (hasError) {
-    return;
-  }
-
-  const newUser = {
-    username,
-    password,
-    role,
-  };
-
-  try {
-    // Show loading state
-    const submitButton = event.target.querySelector('button[type="submit"]');
-    const originalText = submitButton.textContent;
-    submitButton.disabled = true;
-    submitButton.textContent = 'Creating Account...';
-
-    const res = await fetch(`${baseUrl}/register`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(newUser),
-    });
-
-    const data = await res.json();
-
-    // Reset button state
-    submitButton.disabled = false;
-    submitButton.textContent = originalText;
-
-    if (data.success) {
-      showSuccessMessage('Registration successful! You can now log in.');
-      // Clear input fields
-      usernameInput.value = '';
-      passwordInput.value = '';
-      roleInput.value = 'reader';
-    } else {
-      showErrorMessage(data.error || 'Registration failed. Please try again.');
-      
-      // Handle specific error cases
-      if (data.error && data.error.includes('Username already exists')) {
-        showInputError(usernameInput, data.error);
-      }
-    }
-
-  } catch (error) {
-    console.error('Registration error:', error);
-    
-    // Reset button state
-    const submitButton = event.target.querySelector('button[type="submit"]');
-    submitButton.disabled = false;
-    submitButton.textContent = 'Register';
-    
-    if (error.name === 'TypeError' && error.message.includes('fetch')) {
-      showErrorMessage('Network error. Please check your connection and try again.');
-    } else {
-      showErrorMessage('An unexpected error occurred. Please try again later.');
+  function featureStory(article) {
+    const copy = document.querySelector('.hero-copy'); const art = document.querySelector('.hero-art');
+    if (!copy || !art) return;
+    const title = escape(article.title); const link = `/article/${encodeURIComponent(article.slug || article._id)}`;
+    copy.innerHTML = `<p class="hero-kicker"><span class="lime-rule"></span> THIS WEEK’S LEAD STORY</p><p class="eyebrow hero-feature-category">${escape(article.category || 'Football')}</p><h1 class="featured-title"><a href="${link}">${title}</a></h1><p class="hero-deck">${escape(article.excerpt || article.subtitle || '')}</p><a class="text-link" href="${link}">Read the story <span aria-hidden="true">↗</span></a><div class="hero-foot"><span class="issue-mark">BY ${escape(article.author || 'GAZETTE CONTRIBUTOR')}</span><span class="issue-line"></span><span class="issue-mark">${escape(dateLabel(article.publishedAt || article.createdAt))}</span></div>`;
+    if (article.imageUrl) {
+      art.classList.add('hero-art-featured');
+      art.innerHTML = `<img class="hero-feature-image" src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" fetchpriority="high" decoding="async"><div class="hero-feature-overlay"></div><div class="hero-art-caption"><span>${escape(article.category || 'FOOTBALL').toUpperCase()}</span><span>THE GAZETTE FRONT PAGE</span></div>`;
     }
   }
-}
-
-// Fixed login user function with proper username handling
-async function loginUser(event, baseUrl) {
-  event.preventDefault();
-  
-  const usernameInput = document.getElementById('login-username');
-  const passwordInput = document.getElementById('login-password');
-  const username = usernameInput.value.trim();
-  const password = passwordInput.value;
-
-  // Clear previous error styling and messages
-  clearAllErrors();
-
-  // Enhanced client-side validation
-  let hasError = false;
-
-  if (!username) {
-    showInputError(usernameInput, 'Username is required');
-    hasError = true;
+  async function loadArticles(append = false) {
+    if (!grid) return;
+    if (state.loading) return;
+    state.loading = true;
+    const status = document.getElementById('story-status');
+    const more = document.getElementById('load-more');
+    if (!append) { state.page = 1; status.textContent = 'Finding the latest stories…'; grid.innerHTML = ''; }
+    else { more.disabled = true; more.textContent = 'Loading…'; }
+    const params = new URLSearchParams({ page: String(state.page), limit: '9', sort: new URLSearchParams(location.search).get('sort') || 'latest' });
+    if (state.query) params.set('q', state.query);
+    if (state.category) params.set('category', state.category);
+    try {
+      const data = await api(`/api/articles?${params}`);
+      status.textContent = '';
+      if (!append && state.page === 1 && !state.query && !state.category && data.items[0]) featureStory(data.items[0]);
+      if (!data.items.length && !append) showEmpty(state.query || state.category ? 'No stories found.' : 'The first story is waiting.');
+      else grid.insertAdjacentHTML('beforeend', data.items.map(storyCard).join(''));
+      state.hasMore = data.hasMore;
+      more.hidden = !state.hasMore;
+      more.disabled = false;
+      more.innerHTML = 'Load more stories <span aria-hidden="true">↓</span>';
+      const count = document.getElementById('feed-count');
+      count.textContent = data.total ? `${Math.min(state.page * data.limit, data.total)} OF ${data.total} STORIES` : '';
+      if (!data.total && !state.query && !state.category) document.getElementById('feed-count').textContent = '';
+    } catch (error) {
+      status.textContent = error.message;
+      status.classList.add('error-text');
+      if (!append) showEmpty('Stories are taking a breather.');
+    } finally { state.loading = false; }
+  }
+  function showModal(content, className = '') {
+    overlayRoot.innerHTML = `<div class="modal-backdrop" data-backdrop><section class="modal ${className}" role="dialog" aria-modal="true" aria-labelledby="modal-heading">${content}<button class="modal-close" data-close aria-label="Close dialog">×</button></section></div>`;
+    document.body.classList.add('modal-open');
+    overlayRoot.querySelector('input,textarea,button:not([data-close])')?.focus();
+  }
+  function closeModal() { overlayRoot.innerHTML = ''; document.body.classList.remove('modal-open'); }
+  function accountModal(mode = 'login') {
+    if (state.user) return showProfileModal();
+    const register = mode === 'register';
+    showModal(`<p class="eyebrow">THE GAZETTE COMMUNITY</p><h2 id="modal-heading">${register ? 'Find your voice.' : 'Welcome back.'}</h2><p class="modal-copy">${register ? 'Create an account to publish stories and join the conversation.' : 'Sign in to write and take part in the conversation.'}</p><div class="modal-tabs" role="tablist"><button type="button" data-auth-tab="login" aria-selected="${!register}">Sign in</button><button type="button" data-auth-tab="register" aria-selected="${register}">Create account</button></div><form class="form-stack" id="auth-form"><label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9_]+" /></label><label>Password<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" required minlength="${register ? 10 : 1}" maxlength="128" /></label><div class="form-error" id="form-error" role="alert"></div><button class="button button-lime" type="submit">${register ? 'Create your account' : 'Sign in'} <span aria-hidden="true">↗</span></button></form>`, 'auth-modal');
+  }
+  function showProfileModal() {
+    showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">${escape(state.user.displayName || state.user.username)}</h2><p class="modal-copy">@${escape(state.user.username)} · ${escape(state.user.role || 'member')}</p><div class="profile-menu"><button class="button button-outline" data-my-stories>My stories</button><button class="button button-outline" data-my-saved>Saved stories</button><button class="button button-outline" data-edit-profile>Edit profile</button><button class="button button-outline" data-logout>Sign out</button></div>`, 'profile-modal');
+  }
+  function editProfileModal() {
+    showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">Make it yours.</h2><form class="form-stack" id="profile-form"><label>Display name<input name="displayName" maxlength="60" minlength="2" value="${escape(state.user.displayName || state.user.username)}" required /></label><label>Favourite club<input name="favouriteClub" maxlength="60" value="${escape(state.user.favouriteClub || '')}" /></label><label>About you<textarea name="bio" maxlength="500" placeholder="A few words about your football life">${escape(state.user.bio || '')}</textarea></label><label>Avatar image URL<input name="avatarUrl" type="url" placeholder="HTTPS image URL" value="${escape(state.user.avatarUrl || '')}" /></label><div class="form-error" id="form-error" role="alert"></div><button class="button button-lime" type="submit">Save profile ↗</button></form>`, 'auth-modal');
+  }
+  function editorModal() {
+    if (!state.user) { accountModal(); toast('Sign in or create an account to start writing.'); return; }
+    showModal(`<p class="eyebrow">THE WRITING ROOM</p><h2 id="modal-heading">Start with a feeling.</h2><p class="modal-copy">Save a draft to finish later, or publish your story to the front page.</p><form class="form-stack" id="editor-form"><label>Headline<input class="editor-title" name="title" maxlength="140" minlength="8" placeholder="Give your story a name" required /></label><label>Short introduction<input name="subtitle" maxlength="240" placeholder="What should readers know first?" /></label><label>Category<select name="category"><option>Analysis</option><option>Match review</option><option>Opinion</option><option>Transfers</option><option>Culture</option><option>Club stories</option><option>Football</option></select></label><label>Cover image URL (optional)<input name="imageUrl" type="url" placeholder="https://…" /></label><label>Your story<textarea class="editor-copy" name="content" minlength="50" maxlength="100000" placeholder="Start writing… Use a blank line between paragraphs." required></textarea></label><div class="editor-status" id="word-count">0 words · about 0 min read</div><div class="form-error" id="form-error" role="alert"></div><div class="editor-actions"><button class="button button-outline" type="submit" name="intent" value="draft">Save draft</button><button class="button button-lime" type="submit" name="intent" value="published">Publish story <span aria-hidden="true">↗</span></button></div></form>`, 'editor-modal');
+  }
+  async function myStoriesModal() {
+    closeModal();
+    showModal(`<p class="eyebrow">YOUR WRITING ROOM</p><h2 id="modal-heading">Your stories.</h2><p class="modal-copy">Drafts are private until you publish. Published stories appear on the front page.</p><div id="my-stories-content">Loading your stories…</div><button class="button button-lime" data-action="write">Write a story ↗</button>`, 'profile-modal');
+    try {
+      const data = await api('/api/my/articles');
+      const target = document.getElementById('my-stories-content');
+      if (!data.items.length) target.innerHTML = '<p class="modal-copy">No stories yet. Your first idea can start here.</p>';
+      else target.innerHTML = `<ul class="my-story-list">${data.items.map((article) => `<li>${escape(article.title)} <span>${escape(article.status)}</span></li>`).join('')}</ul>`;
+    } catch (error) { const target = document.getElementById('my-stories-content'); if (target) target.textContent = error.message; }
+  }
+  async function mySavedModal() {
+    closeModal();
+    showModal(`<p class="eyebrow">YOUR READING LIST</p><h2 id="modal-heading">Saved stories.</h2><p class="modal-copy">Stories you’ve saved to come back to.</p><div id="my-saved-content">Loading your stories…</div>`, 'profile-modal');
+    try {
+      const data = await api('/api/my/saved'); const target = document.getElementById('my-saved-content');
+      target.innerHTML = data.items.length ? `<ul class="my-story-list">${data.items.map((article) => `<li><a href="/article/${encodeURIComponent(article.slug)}">${escape(article.title)}</a><span>${escape(article.category)}</span></li>`).join('')}</ul>` : '<p class="modal-copy">Your reading list is empty. Save a story you want to revisit.</p>';
+    } catch (error) { const target = document.getElementById('my-saved-content'); if (target) target.textContent = error.message; }
+  }
+  function readArticle() {
+    if (!state.articleId) return;
+    const main = document.getElementById('article-main');
+    if (!main) return;
+    const progress = document.createElement('div'); progress.className = 'reading-progress'; progress.setAttribute('aria-hidden', 'true'); progress.innerHTML = '<span></span>'; document.body.prepend(progress);
+    const updateProgress = () => { const scrollable = document.documentElement.scrollHeight - window.innerHeight; progress.firstElementChild.style.transform = `scaleX(${scrollable > 0 ? Math.min(1, Math.max(0, window.scrollY / scrollable)) : 0})`; };
+    window.addEventListener('scroll', updateProgress, { passive: true }); window.addEventListener('resize', updateProgress); updateProgress();
+    const actions = document.createElement('section');
+    actions.className = 'article-actions';
+    actions.innerHTML = '<button class="button button-outline" data-article-like>♡ <span>Like</span></button><button class="button button-outline" data-article-save>＋ <span>Save story</span></button><button class="button button-outline" data-share>↗ <span>Share</span></button>';
+    main.append(actions);
+    const comments = document.createElement('section');
+    comments.className = 'article-comments';
+    comments.innerHTML = '<h2>Join the conversation.</h2><div id="comments-list"></div><form id="comment-form" class="form-stack"><label for="comment-body">Add a comment</label><textarea id="comment-body" name="body" maxlength="2000" minlength="2" required placeholder="Keep it thoughtful. Keep it about the game."></textarea><button class="button button-lime" type="submit">Post comment ↗</button><div class="form-error" id="form-error" role="alert"></div></form>';
+    main.append(comments);
+    api(`/api/articles/${encodeURIComponent(state.articleId)}`).then((article) => {
+      const target = document.getElementById('comments-list');
+      target.innerHTML = article.comments?.length ? article.comments.map((comment) => `<article class="comment"><strong>${escape(comment.author)}</strong><time>${escape(dateLabel(comment.createdAt))}</time><p>${escape(comment.body)}</p></article>`).join('') : '<p class="modal-copy">No comments yet. Start a good conversation.</p>';
+      const like = actions.querySelector('[data-article-like]');
+      like.innerHTML = `♡ <span>Like · ${article.likeCount || 0}</span>`;
+    }).catch(() => {});
   }
 
-  if (!password) {
-    showInputError(passwordInput, 'Password is required');
-    hasError = true;
-  }
-
-  if (hasError) {
-    return;
-  }
-
-  const user = {
-    username,
-    password,
-  };
-
-  try {
-    // Show loading state
-    const submitButton = document.getElementById('login-button');
-    const originalText = submitButton.textContent;
-    submitButton.disabled = true;
-    submitButton.textContent = 'Signing In...';
-
-    const res = await fetch(`${baseUrl}/login`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(user),
-    });
-
-    const data = await res.json();
-
-    // Reset button state
-    submitButton.disabled = false;
-    submitButton.textContent = originalText;
-
-    if (data.success) {
-      // Store user data properly
-      localStorage.setItem('jwtToken', data.token);
-      localStorage.setItem('userRole', data.role);
-      localStorage.setItem('username', data.username || username); // Fallback to input username
-
-      // Show welcome message with proper username
-      const displayName = data.username || username;
-      showSuccessMessage(`Welcome back, ${displayName}!`);
-
-      // Close the hamburger menu if open
-      const hamburger = document.querySelector('.nav__hamburger');
-      const linksContainer = document.querySelector('.nav__menu');
-      if (linksContainer && hamburger) {
-        linksContainer.classList.remove('active');
-        hamburger.classList.remove('active');
-      }
-
-      // Clear input fields
-      usernameInput.value = '';
-      passwordInput.value = '';
-
-      // Delay reload to show success message
-      setTimeout(() => {
-        location.reload();
-      }, 1000);
-
-      if (data.role === 'admin') {
-        showAdminFeatures();
-      }
-    } else {
-      showErrorMessage(data.error || 'Login failed. Please check your credentials and try again.');
-      
-      // Focus on username field for retry
-      usernameInput.focus();
+  document.addEventListener('click', async (event) => {
+    const action = event.target.closest('[data-action]')?.dataset.action;
+    if (action === 'write') editorModal();
+    if (action === 'account') accountModal();
+    if (event.target.closest('#search-open')) { document.getElementById('story-search').focus(); document.getElementById('latest').scrollIntoView({ behavior: 'smooth' }); }
+    if (event.target.closest('#theme-toggle')) {
+      const root = document.documentElement;
+      const light = root.dataset.theme !== 'light';
+      if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
+      localStorage.setItem('gg-theme', light ? 'light' : 'dark');
+      event.target.closest('button').setAttribute('aria-label', light ? 'Switch to dark theme' : 'Switch to light theme');
     }
-
-  } catch (error) {
-    console.error('Login error:', error);
-    
-    // Reset button state
-    const submitButton = document.getElementById('login-button');
-    submitButton.disabled = false;
-    submitButton.textContent = 'Login';
-    
-    if (error.name === 'TypeError' && error.message.includes('fetch')) {
-      showErrorMessage('Network error. Please check your connection and try again.');
-    } else {
-      showErrorMessage('An unexpected error occurred. Please try again later.');
+    if (event.target.closest('#menu-toggle')) {
+      const button = event.target.closest('#menu-toggle'); const nav = document.getElementById('mobile-nav');
+      const open = button.getAttribute('aria-expanded') !== 'true'; button.setAttribute('aria-expanded', String(open)); nav.hidden = !open;
     }
-  }
-}
-
-// Fixed utility function for input errors - now shows as toast notifications
-function showInputError(inputElement, message) {
-  inputElement.style.borderColor = '#dc3545';
-  inputElement.style.backgroundColor = '#fff5f5';
-  inputElement.title = message;
-  
-  // Show error as toast notification instead of inline
-  showErrorMessage(message);
-  
-  // Clear error styling when user starts typing
-  const clearError = () => {
-    inputElement.style.borderColor = '';
-    inputElement.style.backgroundColor = '';
-    inputElement.title = '';
-    inputElement.removeEventListener('input', clearError);
-    inputElement.removeEventListener('focus', clearError);
-  };
-  
-  inputElement.addEventListener('input', clearError);
-  inputElement.addEventListener('focus', clearError);
-}
-
-// Function to clear all errors
-function clearAllErrors() {
-  // Remove all error messages
-  const errorMessages = document.querySelectorAll('.alert-message');
-  errorMessages.forEach(msg => msg.remove());
-  
-  // Reset all input styling
-  const inputs = document.querySelectorAll('#register-form input, #register-form select, #login-form input');
-  inputs.forEach(input => {
-    input.style.borderColor = '';
-    input.style.backgroundColor = '';
-    input.title = '';
-  });
-}
-
-function showErrorMessage(message) {
-  // Remove existing messages
-  const existingMessages = document.querySelectorAll('.alert-message');
-  existingMessages.forEach(msg => msg.remove());
-  
-  const alertDiv = document.createElement('div');
-  alertDiv.className = 'alert-message error-alert';
-  alertDiv.textContent = message;
-  alertDiv.style.cssText = `
-    background-color: #f8d7da;
-    color: #721c24;
-    padding: 16px 20px;
-    border: 1px solid #f5c6cb;
-    border-radius: 6px;
-    margin: 10px 0;
-    font-size: 14px;
-    line-height: 1.4;
-    position: fixed;
-    top: 80px;
-    right: 20px;
-    max-width: 350px;
-    min-width: 280px;
-    z-index: 9999;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.15);
-    animation: slideIn 0.4s ease;
-    cursor: pointer;
-  `;
-  
-  document.body.appendChild(alertDiv);
-  
-  // Auto remove after 8 seconds (longer for errors)
-  setTimeout(() => {
-    if (alertDiv.parentNode) {
-      alertDiv.style.animation = 'slideOut 0.3s ease';
-      setTimeout(() => alertDiv.remove(), 300);
+    if (event.target.closest('[data-close]') || event.target.matches('[data-backdrop]')) closeModal();
+    const tab = event.target.closest('[data-auth-tab]'); if (tab) accountModal(tab.dataset.authTab);
+    if (event.target.closest('[data-logout]')) { try { await api('/api/logout', { method: 'POST' }); state.user = null; updateAccountButton(); closeModal(); toast('You are signed out.'); } catch (error) { toast(error.message); } }
+    if (event.target.closest('[data-my-stories]')) myStoriesModal();
+    if (event.target.closest('[data-my-saved]')) mySavedModal();
+    if (event.target.closest('[data-edit-profile]')) editProfileModal();
+    if (event.target.closest('[data-save]')) {
+      if (!state.user) return accountModal();
+      try { const data = await api(`/api/articles/${event.target.closest('[data-save]').dataset.save}/bookmark`, { method: 'POST', body: '{}' }); toast(data.saved ? 'Story saved to your reading list.' : 'Removed from your saved stories.'); }
+      catch (error) { toast(error.message); }
     }
-  }, 8000);
-  
-  // Click to dismiss
-  alertDiv.addEventListener('click', () => {
-    alertDiv.style.animation = 'slideOut 0.3s ease';
-    setTimeout(() => alertDiv.remove(), 300);
-  });
-}
-
-function showSuccessMessage(message) {
-  // Remove existing messages
-  const existingMessages = document.querySelectorAll('.alert-message');
-  existingMessages.forEach(msg => msg.remove());
-  
-  const alertDiv = document.createElement('div');
-  alertDiv.className = 'alert-message success-alert';
-  alertDiv.textContent = message;
-  alertDiv.style.cssText = `
-    background-color: #d4edda;
-    color: #155724;
-    padding: 16px 20px;
-    border: 1px solid #c3e6cb;
-    border-radius: 6px;
-    margin: 10px 0;
-    font-size: 14px;
-    line-height: 1.4;
-    position: fixed;
-    top: 80px;
-    right: 20px;
-    max-width: 350px;
-    min-width: 280px;
-    z-index: 9999;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.15);
-    animation: slideIn 0.4s ease;
-    cursor: pointer;
-  `;
-  
-  document.body.appendChild(alertDiv);
-  
-  // Auto remove after 4 seconds (shorter for success)
-  setTimeout(() => {
-    if (alertDiv.parentNode) {
-      alertDiv.style.animation = 'slideOut 0.3s ease';
-      setTimeout(() => alertDiv.remove(), 300);
+    if (event.target.closest('[data-article-like],[data-article-save]')) {
+      if (!state.user) return accountModal();
+      const isLike = Boolean(event.target.closest('[data-article-like]'));
+      try { const data = await api(`/api/articles/${encodeURIComponent(state.articleId)}/${isLike ? 'like' : 'bookmark'}`, { method: 'POST', body: '{}' }); toast(isLike ? (data.liked ? 'You liked this story.' : 'Like removed.') : (data.saved ? 'Story saved.' : 'Removed from saved stories.')); if (isLike) event.target.closest('[data-article-like]').innerHTML = `♥ <span>Like · ${data.count}</span>`; }
+      catch (error) { toast(error.message); }
     }
-  }, 4000);
-  
-  // Click to dismiss
-  alertDiv.addEventListener('click', () => {
-    alertDiv.style.animation = 'slideOut 0.3s ease';
-    setTimeout(() => alertDiv.remove(), 300);
-  });
-}
-
-// Enhanced token handling for API calls
-async function authenticatedFetch(url, options = {}) {
-  const token = localStorage.getItem('jwtToken');
-  
-  const headers = {
-    'Content-Type': 'application/json',
-    ...options.headers
-  };
-  
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  
-  try {
-    const response = await fetch(url, {
-      ...options,
-      headers
-    });
-    
-    // Handle token expiration
-    if (response.status === 401) {
-      const data = await response.json().catch(() => ({}));
-      if (data.expired || data.error?.includes('expired')) {
-        showErrorMessage('Your session has expired. Please log in again.');
-        localStorage.removeItem('jwtToken');
-        localStorage.removeItem('userRole');
-        localStorage.removeItem('username');
-        setTimeout(() => {
-          location.reload();
-        }, 2000);
-        return null;
-      }
-    }
-    
-    return response;
-  } catch (error) {
-    console.error('Fetch error:', error);
-    throw error;
-  }
-}
-
-// Fix username display on page load
-document.addEventListener('DOMContentLoaded', () => {
-  const storedUsername = localStorage.getItem('username');
-  const usernameElement = document.getElementById('username');
-  
-  if (usernameElement && storedUsername) {
-    usernameElement.textContent = storedUsername;
-  }
-});
-
-// Add improved CSS
-const style = document.createElement('style');
-style.textContent = `
-  @keyframes slideIn {
-    from {
-      opacity: 0;
-      transform: translateX(100%);
-    }
-    to {
-      opacity: 1;
-      transform: translateX(0);
-    }
-  }
-  
-  @keyframes slideOut {
-    from {
-      opacity: 1;
-      transform: translateX(0);
-    }
-    to {
-      opacity: 0;
-      transform: translateX(100%);
-    }
-  }
-  
-  .alert-message {
-    cursor: pointer;
-    transition: all 0.3s ease;
-    word-wrap: break-word;
-    border-left: 4px solid transparent;
-  }
-  
-  .alert-message:hover {
-    opacity: 0.9;
-    transform: translateX(-5px);
-  }
-  
-  .alert-message.error-alert {
-    border-left-color: #dc3545;
-  }
-  
-  .alert-message.success-alert {
-    border-left-color: #28a745;
-  }
-  
-  /* Remove any form spacing that might cause shifts */
-  #register-form input,
-  #register-form select,
-  #login-form input {
-    margin-bottom: 0;
-  }
-  
-  /* Ensure forms maintain consistent height */
-  #register-div,
-  #login-div {
-    min-height: auto;
-    position: relative;
-  }
-`;
-document.head.appendChild(style);
-
-// Admin features
-function showAdminFeatures() {
-  const newPostDiv = document.getElementById('new-post-div');
-  if (newPostDiv) {
-    newPostDiv.style.display = 'flex';
-  }
-
-  const allBtns = document.querySelectorAll('.btn');
-  allBtns.forEach((btn) => {
-    if (btn) {
-      btn.style.display = 'block';
+    if (event.target.closest('[data-share]')) {
+      try { if (navigator.share) await navigator.share({ title: document.title, url: location.href }); else { await navigator.clipboard.writeText(location.href); toast('Story link copied.'); } }
+      catch (error) { if (error.name !== 'AbortError') toast('Unable to share this story.'); }
     }
   });
-}
-
-// Logout
-document.addEventListener('DOMContentLoaded', () => {
-  const baseUrl = window.location.origin;
-  const registerDiv = document.getElementById('register-div');
-  const loginDiv = document.getElementById('login-div');
-  const logoutDiv = document.getElementById('logout-div');
-  const logoutButton = document.getElementById('logout-button');
-
-  if (storedToken) {
-    registerDiv.style.display = 'none';
-    loginDiv.style.display = 'none';
-    logoutDiv.style.display = 'flex';
-    logoutButton.addEventListener('click', () => {
-      localStorage.removeItem('jwtToken');
-      localStorage.removeItem('userRole');
-      localStorage.removeItem('username');
-      location.reload();
-    });
-  } else {
-    registerDiv.style.display = 'flex';
-    loginDiv.style.display = 'flex';
-    logoutDiv.style.display = 'none';
-  }
-});
+  document.addEventListener('submit', async (event) => {
+    if (event.target.id === 'auth-form') {
+      event.preventDefault(); const form = event.target; const data = new FormData(form); const isRegister = form.closest('.modal').querySelector('[data-auth-tab="register"]').getAttribute('aria-selected') === 'true'; const button = form.querySelector('[type="submit"]'); button.disabled = true; button.textContent = isRegister ? 'Creating account…' : 'Signing in…';
+      try { const result = await api(`/api/${isRegister ? 'register' : 'login'}`, { method: 'POST', body: JSON.stringify({ username: data.get('username'), password: data.get('password') }) }); state.user = result.user; updateAccountButton(); closeModal(); toast(isRegister ? 'Account created. Welcome to the Gazette.' : `Welcome back, ${state.user.displayName || state.user.username}.`); }
+      catch (error) { form.querySelector('#form-error').textContent = error.message; button.disabled = false; button.textContent = isRegister ? 'Create your account ↗' : 'Sign in ↗'; }
+    }
+    if (event.target.id === 'profile-form') {
+      event.preventDefault(); const form = event.target; const data = new FormData(form); const button = form.querySelector('[type="submit"]'); button.disabled = true; button.textContent = 'Saving…';
+      try { const result = await api('/api/me', { method: 'PUT', body: JSON.stringify({ displayName: data.get('displayName'), bio: data.get('bio'), favouriteClub: data.get('favouriteClub'), avatarUrl: data.get('avatarUrl') }) }); state.user = result.user; updateAccountButton(); showProfileModal(); toast('Profile updated.'); }
+      catch (error) { form.querySelector('#form-error').textContent = error.message; button.disabled = false; button.textContent = 'Save profile ↗'; }
+    }
+    if (event.target.id === 'editor-form') {
+      event.preventDefault(); const form = event.target; const data = new FormData(form); const intent = event.submitter?.value || 'draft'; const button = event.submitter; button.disabled = true; button.textContent = intent === 'published' ? 'Publishing…' : 'Saving…';
+      try { await api('/api/articles', { method: 'POST', body: JSON.stringify({ title: data.get('title'), subtitle: data.get('subtitle'), category: data.get('category'), imageUrl: data.get('imageUrl'), content: data.get('content'), status: intent }) }); closeModal(); toast(intent === 'published' ? 'Your story is on the front page.' : 'Draft saved. Pick it up whenever you’re ready.'); await loadArticles(); }
+      catch (error) { form.querySelector('#form-error').textContent = error.message; button.disabled = false; button.textContent = intent === 'published' ? 'Publish story ↗' : 'Save draft'; }
+    }
+    if (event.target.id === 'comment-form') {
+      event.preventDefault(); if (!state.user) return accountModal(); const form = event.target; const field = form.elements.body;
+      try { await api(`/api/articles/${encodeURIComponent(state.articleId)}/comments`, { method: 'POST', body: JSON.stringify({ body: field.value }) }); field.value = ''; toast('Comment posted.'); const article = await api(`/api/articles/${encodeURIComponent(state.articleId)}`); document.getElementById('comments-list').innerHTML = article.comments.map((comment) => `<article class="comment"><strong>${escape(comment.author)}</strong><time>${escape(dateLabel(comment.createdAt))}</time><p>${escape(comment.body)}</p></article>`).join(''); }
+      catch (error) { form.querySelector('#form-error').textContent = error.message; }
+    }
+  });
+  document.addEventListener('input', (event) => {
+    if (event.target.id === 'story-search') { clearTimeout(searchTimer); state.query = event.target.value.trim(); const url = new URL(location.href); if (state.query) url.searchParams.set('q', state.query); else url.searchParams.delete('q'); history.replaceState({}, '', url); searchTimer = setTimeout(() => loadArticles(), 280); }
+    if (event.target.closest('#editor-form') && event.target.name === 'content') { const words = event.target.value.trim().split(/\s+/).filter(Boolean).length; document.getElementById('word-count').textContent = `${words} words · about ${Math.max(1, Math.ceil(words / 220))} min read`; }
+  });
+  document.getElementById('category-filter')?.addEventListener('change', (event) => { state.category = event.target.value; const url = new URL(location.href); if (state.category) url.searchParams.set('category', state.category); else url.searchParams.delete('category'); history.replaceState({}, '', url); loadArticles(); });
+  document.getElementById('sort-filter')?.addEventListener('change', (event) => { const url = new URL(location.href); if (event.target.value === 'popular') url.searchParams.set('sort', 'popular'); else url.searchParams.delete('sort'); history.replaceState({}, '', url); loadArticles(); });
+  document.getElementById('load-more')?.addEventListener('click', () => { if (state.hasMore) { state.page += 1; loadArticles(true); } });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') { closeModal(); const menu = document.getElementById('menu-toggle'); if (menu) { menu.setAttribute('aria-expanded', 'false'); document.getElementById('mobile-nav').hidden = true; } } });
+  if (localStorage.getItem('gg-theme') === 'light') { document.documentElement.dataset.theme = 'light'; document.getElementById('theme-toggle').setAttribute('aria-label', 'Switch to dark theme'); }
+  const params = new URLSearchParams(location.search); state.query = params.get('q') || ''; state.category = params.get('category') || '';
+  const searchField = document.getElementById('story-search'); if (searchField) searchField.value = state.query;
+  const categoryFilter = document.getElementById('category-filter'); if (categoryFilter) categoryFilter.value = state.category;
+  const sortFilter = document.getElementById('sort-filter'); if (sortFilter) sortFilter.value = params.get('sort') === 'popular' ? 'popular' : 'latest';
+  window.addEventListener('scroll', () => document.getElementById('site-header').classList.toggle('scrolled', window.scrollY > 20), { passive: true });
+  loadSession().then(() => { if (grid) loadArticles(); }); readArticle();
+})();
