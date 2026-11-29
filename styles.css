@@ -13,7 +13,7 @@
 @media(max-width:390px){:root{--shell:calc(100% - 30px)}.intro-note{max-width:116px;text-align:right}.hero-art{height:250px}.feed-tools{gap:5px}.feed-tools select{max-width:115px}.footer-links{grid-template-columns:1fr 1fr}.footer-links div:last-child{grid-column:1/-1}.footer-links div:last-child{flex-direction:row;flex-wrap:wrap}.community-inner p{font-size:28px}}
 .reading-progress{height:3px;position:fixed;z-index:30;top:76px;left:0;right:0;background:transparent}.reading-progress span{display:block;width:100%;height:100%;background:var(--lime);transform:scaleX(0);transform-origin:left center}
 .hero-feature-category{color:var(--lime);margin-top:30px}.hero h1.featured-title{font-size:clamp(59px,7.2vw,98px);line-height:.84;letter-spacing:-.5px;margin:18px 0 24px;overflow-wrap:anywhere}.featured-title a:hover{color:var(--lime)}.hero-art-featured:before{display:none}.hero-art-featured .hero-feature-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:reveal .8s var(--ease) both}.hero-art-featured .hero-feature-overlay{position:absolute;inset:0;background:linear-gradient(0deg,rgba(10,14,10,.73),transparent 48%),linear-gradient(90deg,rgba(10,14,10,.12),rgba(10,14,10,.04));z-index:1}.hero-art-featured .hero-art-caption{z-index:2}
-.error-text{color:#ff9e94}.article-actions{display:flex;gap:10px;flex-wrap:wrap;margin:30px 0 65px;padding-bottom:22px;border-bottom:1px solid var(--line)}.article-actions .button{height:38px;font-size:11px}.article-comments{border-top:1px solid var(--line);padding-top:34px}.article-comments h2{font:700 46px/.95 var(--display);text-transform:uppercase;margin:0 0 25px}.comment{padding:17px 0;border-bottom:1px solid var(--line)}.comment strong{font-size:12px}.comment time{font-size:10px;color:var(--muted);margin-left:12px}.comment p{font:16px/1.5 var(--serif);white-space:pre-wrap}.article-comments .form-stack{margin-top:25px}.my-story-list{list-style:none;padding:0}.my-story-list li{border-block-start:1px solid var(--line);padding:12px 0;display:flex;align-items:center;gap:12px;font-size:12px}.my-story-list li span{font-size:9px;color:var(--muted);text-transform:uppercase;margin-left:auto}.my-story-list li button{background:none;border:0;color:var(--lime);cursor:pointer}.article-page .site-header{position:sticky}
+.error-text{color:#ff9e94}.article-actions{display:flex;gap:10px;flex-wrap:wrap;margin:30px 0 65px;padding-bottom:22px;border-bottom:1px solid var(--line)}.article-actions .button{height:38px;font-size:11px}.article-comments{border-top:1px solid var(--line);padding-top:34px}.article-comments h2{font:700 46px/.95 var(--display);text-transform:uppercase;margin:0 0 25px}.comment{padding:17px 0;border-bottom:1px solid var(--line)}.comment strong{font-size:12px}.comment time{font-size:10px;color:var(--muted);margin-left:12px}.comment p{font:16px/1.5 var(--serif);white-space:pre-wrap}.article-comments .form-stack{margin-top:25px}.my-story-list{list-style:none;padding:0}.my-story-list li{border-block-start:1px solid var(--line);padding:12px 0;display:flex;align-items:center;gap:12px;font-size:12px}.my-story-list li span{font-size:9px;color:var(--muted);text-transform:uppercase;margin-left:auto}.my-story-list li span:first-child{font-size:12px;color:var(--ink);text-transform:none;margin-left:0}.my-story-list li button{background:none;border:0;color:var(--lime);cursor:pointer}.draft-preview{font:16px/1.65 var(--serif);white-space:pre-wrap;color:var(--ink)}.draft-preview p{margin:0 0 16px}.draft-cover{display:block;width:100%;max-height:360px;object-fit:cover;margin:20px 0}.article-sources{border-top:1px solid var(--line);margin-top:30px;padding-top:18px;font-size:12px}.article-sources h2{font:600 18px var(--display);text-transform:uppercase}.article-sources li{margin:8px 0}.article-sources a,.draft-preview a{color:var(--lime);text-decoration:underline}.article-page .site-header{position:sticky}
 
 
 /* Second-pass visual system: keep the existing editorial identity, remove its rough edges. */
@@ -1172,4 +1172,12 @@ textarea:focus-visible {
   .button:hover {
     transform: none;
   }
+}
+
+[data-action="write"][hidden],
+[data-save][hidden],
+[data-article-like][hidden],
+[data-article-save][hidden],
+#comment-form[hidden] {
+  display: none !important;
 }

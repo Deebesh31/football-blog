@@ -2,16 +2,14 @@
 
 require('dotenv').config();
 const express = require('express');
-const bcrypt = require('bcrypt');
-const jwt = require('jsonwebtoken');
 const validator = require('validator');
 const path = require('path');
 const crypto = require('crypto');
 const db = require('./db');
+const adminAuth = require('./admin-auth');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5500;
-const TOKEN_TTL = '7d';
 const isProduction = process.env.NODE_ENV === 'production';
 const rateBuckets = new Map();
 
@@ -39,33 +37,25 @@ const PUBLISHED = "a.status = 'published'";
 function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 }
+function renderArticleContent(content = '') {
+  const sourceSection = String(content).match(/\n\nSources for review:\n([\s\S]*)$/);
+  const story = sourceSection ? String(content).slice(0, sourceSection.index) : String(content);
+  const sources = new Map();
+  for (const line of sourceSection?.[1].split('\n') || []) {
+    const match = line.match(/^\[(\d+)\]\s*(.*?)\s+—\s+(https:\/\/\S+)$/);
+    if (match) sources.set(match[1], { title: match[2], url: match[3] });
+  }
+  const paragraphs = escapeHtml(story).split(/\n\s*\n/).map((paragraph) => paragraph
+    .replace(/\[(\d+)\]/g, (marker, number) => sources.has(number) ? `<a href="#source-${number}" aria-label="Source ${number}">${marker}</a>` : marker)
+    .replace(/\n/g, '<br>')).map((paragraph) => `<p>${paragraph}</p>`).join('');
+  const sourceList = [...sources.entries()].map(([number, source]) => `<li id="source-${number}"><a href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">[${number}] ${escapeHtml(source.title)}</a></li>`).join('');
+  return paragraphs + (sourceList ? `<aside class="article-sources"><h2>Sources</h2><ol>${sourceList}</ol></aside>` : '');
+}
 function slugify(value) {
   return value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 100) || 'football-story';
 }
 function publicUser(user) {
   return { username: user.username, displayName: user.displayName || user.username, bio: user.bio || '', favouriteClub: user.favouriteClub || '', avatarUrl: user.avatarUrl || '', role: user.role };
-}
-function issueToken(user) {
-  return jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: TOKEN_TTL, issuer: 'goalpost-gazette', audience: 'goalpost-web' });
-}
-function cookieValue(req, name) {
-  const cookie = (req.headers.cookie || '').split(';').map((part) => part.trim()).find((part) => part.startsWith(`${name}=`));
-  if (!cookie) return '';
-  try { return decodeURIComponent(cookie.slice(name.length + 1)); } catch { return ''; }
-}
-function setSession(res, token) {
-  res.cookie('gg_session', token, { httpOnly: true, secure: isProduction, sameSite: 'strict', path: '/', maxAge: 7 * 24 * 60 * 60 * 1000 });
-}
-function auth(req, res, next) {
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) return res.status(503).json({ error: 'Sign-in is not configured yet.' });
-  const bearer = req.get('authorization');
-  const token = cookieValue(req, 'gg_session') || (bearer && bearer.startsWith('Bearer ') ? bearer.slice(7) : '');
-  if (!token) return res.status(401).json({ error: 'Sign in to continue.' });
-  try {
-    const claims = jwt.verify(token, process.env.JWT_SECRET, { issuer: 'goalpost-gazette', audience: 'goalpost-web' });
-    req.authUserId = claims.sub;
-    next();
-  } catch { return res.status(401).json({ error: 'Your session has expired. Please sign in again.' }); }
 }
 function sameOrigin(req, res, next) {
   const origin = req.get('origin');
@@ -87,6 +77,7 @@ function rateLimit(bucketName, limit, durationMs) {
 }
 const authRateLimit = rateLimit('auth', 30, 15 * 60 * 1000);
 const communityRateLimit = rateLimit('community', 40, 10 * 60 * 1000);
+const auth = asyncRoute(adminAuth.authorize);
 function requireDb(req, res, next) {
   if (!db.isConnected()) return res.status(503).json({ error: 'The story desk is unavailable. Check the Supabase connection and try again.' });
   next();
@@ -102,38 +93,13 @@ function articleUrl(article) { return `/article/${encodeURIComponent(article.slu
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok', database: db.isConnected() ? 'connected' : 'disconnected' }));
 
-app.post('/api/register', sameOrigin, authRateLimit, requireDb, asyncRoute(async (req, res) => {
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) return res.status(503).json({ error: 'Sign-in is not configured yet.' });
-  const username = String(req.body.username || '').trim().toLowerCase();
-  const password = String(req.body.password || '');
-  if (!/^[a-z0-9_]{3,30}$/.test(username)) return res.status(400).json({ error: 'Use 3–30 letters, numbers or underscores for your username.' });
-  if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'Choose a password between 10 and 128 characters.' });
-  const id = crypto.randomUUID();
-  const hash = await bcrypt.hash(password, 12);
-  const result = await db.query(`INSERT INTO public.profiles (id, username, password_hash, display_name, role)
-    VALUES ($1, $2, $3, $2, 'member') ON CONFLICT (username) DO NOTHING
-    RETURNING id, username, display_name AS "displayName", bio, favourite_club AS "favouriteClub", avatar_url AS "avatarUrl", role`, [id, username, hash]);
-  if (!result.rowCount) return res.status(409).json({ error: 'That username is already in use.' });
-  setSession(res, issueToken({ id }));
-  res.status(201).json({ user: publicUser(result.rows[0]) });
-}));
-
-app.post('/api/login', sameOrigin, authRateLimit, requireDb, asyncRoute(async (req, res) => {
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) return res.status(503).json({ error: 'Sign-in is not configured yet.' });
-  const username = String(req.body.username || '').trim().toLowerCase();
-  const password = String(req.body.password || '');
-  const result = await db.query(`SELECT id, username, password_hash, display_name AS "displayName", bio, favourite_club AS "favouriteClub", avatar_url AS "avatarUrl", role FROM public.profiles WHERE lower(username) = $1 LIMIT 1`, [username]);
-  const user = result.rows[0];
-  if (!user || !await bcrypt.compare(password, user.password_hash)) return res.status(401).json({ error: 'Username or password was not recognized.' });
-  setSession(res, issueToken(user));
-  res.json({ user: publicUser(user) });
-}));
-app.post('/api/logout', sameOrigin, (req, res) => { res.clearCookie('gg_session', { httpOnly: true, secure: isProduction, sameSite: 'strict', path: '/' }); res.status(204).end(); });
-app.get('/api/me', auth, requireDb, asyncRoute(async (req, res) => {
-  const result = await db.query(`SELECT id, username, display_name AS "displayName", bio, favourite_club AS "favouriteClub", avatar_url AS "avatarUrl", role FROM public.profiles WHERE id = $1`, [req.authUserId]);
-  if (!result.rows[0]) return res.status(401).json({ error: 'Account not found.' });
-  res.json({ user: publicUser(result.rows[0]) });
-}));
+const adminEntry = [sameOrigin, authRateLimit, adminAuth.requireAuthConfig, requireDb];
+app.post('/api/login', ...adminEntry, asyncRoute(adminAuth.login));
+app.post('/api/admin/recover', ...adminEntry, asyncRoute(adminAuth.recover));
+app.post('/api/admin/verify', ...adminEntry, asyncRoute(adminAuth.verifyEmail));
+app.post('/api/admin/password', ...adminEntry, asyncRoute(adminAuth.setPassword));
+app.post('/api/logout', sameOrigin, adminAuth.requireAuthConfig, asyncRoute(adminAuth.logout));
+app.get('/api/me', auth, (req, res) => res.json({ user: publicUser(req.admin) }));
 app.put('/api/me', auth, sameOrigin, requireDb, asyncRoute(async (req, res) => {
   const displayName = req.body.displayName === undefined ? undefined : String(req.body.displayName).trim();
   if (displayName !== undefined && (displayName.length < 2 || displayName.length > 60)) return res.status(400).json({ error: 'Display name must be between 2 and 60 characters.' });
@@ -146,7 +112,7 @@ app.put('/api/me', auth, sameOrigin, requireDb, asyncRoute(async (req, res) => {
   res.json({ user: publicUser(result.rows[0]) });
 }));
 app.get('/api/my/articles', auth, requireDb, asyncRoute(async (req, res) => {
-  const result = await db.query(`SELECT id, title, subtitle, excerpt, content, status, slug, updated_at AS "updatedAt", category FROM public.articles WHERE author_id = $1 ORDER BY updated_at DESC LIMIT 50`, [req.authUserId]);
+  const result = await db.query(`SELECT id, title, subtitle, excerpt, content, image_url AS "imageUrl", image_alt AS "imageAlt", status, slug, updated_at AS "updatedAt", category FROM public.articles WHERE author_id = $1 ORDER BY updated_at DESC LIMIT 50`, [req.authUserId]);
   res.json({ items: result.rows });
 }));
 app.get('/api/my/saved', auth, requireDb, asyncRoute(async (req, res) => {
@@ -285,7 +251,7 @@ app.get('/article/:id', asyncRoute(async (req, res) => {
   const title = escapeHtml(article.title);
   const description = escapeHtml(article.excerpt || article.content.slice(0, 180));
   const image = validator.isURL(article.imageUrl || '', { protocols: ['https'], require_protocol: true }) ? escapeHtml(article.imageUrl) : '';
-  const body = escapeHtml(article.content).split(/\n\s*\n/).map((paragraph) => `<p>${paragraph.replace(/\n/g, '<br>')}</p>`).join('');
+  const body = renderArticleContent(article.content);
   const readMinutes = Math.max(1, Math.ceil(String(article.content || '').trim().split(/\s+/).filter(Boolean).length / 220));
   const canonical = `${req.protocol}://${req.get('host')}${articleUrl(article)}`;
   const structured = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Article', headline: article.title, description: article.excerpt || article.content.slice(0,180), datePublished: article.publishedAt || article.createdAt, dateModified: article.updatedAt || article.createdAt, author: { '@type': 'Person', name: article.author }, image: image || undefined, mainEntityOfPage: canonical }).replace(/</g, '\\u003c');
@@ -302,6 +268,10 @@ app.get('/sitemap.xml', asyncRoute(async (req, res) => {
 app.get('/privacy', (req, res) => res.sendFile(path.join(__dirname, 'privacy.html')));
 app.get('/terms', (req, res) => res.sendFile(path.join(__dirname, 'terms.html')));
 app.get('/community-guidelines', (req, res) => res.sendFile(path.join(__dirname, 'community-guidelines.html')));
+app.get('/admin/access', (req, res) => {
+  res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
+  res.sendFile(path.join(__dirname, 'index.html'));
+});
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 app.use((err, req, res, next) => {
   console.error(err.message);
@@ -310,7 +280,7 @@ app.use((err, req, res, next) => {
 });
 
 async function start() {
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) console.warn('JWT_SECRET is missing or too short; authentication endpoints will be unavailable until it is configured.');
+  if (!adminAuth.isConfigured()) console.warn('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY to enable admin sign-in.');
   if (!db.isConfigured()) console.warn('SUPABASE_DB_URL is missing. Run supabase/schema.sql and configure the database connection in .env.');
   else {
     try { await db.connect(); console.log('Supabase Postgres connected.'); }

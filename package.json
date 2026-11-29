@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "check": "node --check index.js && node --check script.js && node --check db.js && node --check scripts/migrate-mongo-to-supabase.js",
+    "check": "node --check index.js && node --check admin-auth.js && node --check script.js && node --check db.js && node --check scripts/migrate-mongo-to-supabase.js",
     "migrate:mongo": "node scripts/migrate-mongo-to-supabase.js"
   },
   "repository": {
@@ -16,10 +16,8 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "bcrypt": "^6.0.0",
     "dotenv": "^16.3.1",
     "express": "^4.18.2",
-    "jsonwebtoken": "^9.0.2",
     "pg": "^8.23.1",
     "validator": "^13.11.0"
   },

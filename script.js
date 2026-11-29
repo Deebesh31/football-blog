@@ -12,8 +12,24 @@
   const defaultHeroArt = heroArt?.innerHTML;
   let searchTimer;
   let modalReturnFocus = null;
+  let adminEmailLink;
 
   const escape = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+  function articleContentHtml(content = '') {
+    const text = String(content);
+    const sourceSection = text.match(/\n\nSources for review:\n([\s\S]*)$/);
+    const story = sourceSection ? text.slice(0, sourceSection.index) : text;
+    const sources = new Map();
+    for (const line of sourceSection?.[1].split('\n') || []) {
+      const match = line.match(/^\[(\d+)\]\s*(.*?)\s+—\s+(https:\/\/\S+)$/);
+      if (match) sources.set(match[1], { title: match[2], url: match[3] });
+    }
+    const paragraphs = escape(story).split(/\n\s*\n/).map((paragraph) => paragraph
+      .replace(/\[(\d+)\]/g, (marker, number) => sources.has(number) ? `<a href="#source-${number}" aria-label="Source ${number}">${marker}</a>` : marker)
+      .replace(/\n/g, '<br>')).map((paragraph) => `<p>${paragraph}</p>`).join('');
+    const sourceList = [...sources.entries()].map(([number, source]) => `<li id="source-${number}"><a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">[${number}] ${escape(source.title)}</a></li>`).join('');
+    return paragraphs + (sourceList ? `<aside class="article-sources"><strong>Sources</strong><ol>${sourceList}</ol></aside>` : '');
+  }
   const dateLabel = (value) => { const date = value ? new Date(value) : null; return date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''; };
   const toast = (message) => {
     let region = document.querySelector('.toast-region');
@@ -30,8 +46,11 @@
   function updateAccountButton() {
     const button = document.getElementById('account-button');
     if (!button) return;
-    button.textContent = state.user ? (state.user.displayName || state.user.username) : 'Sign in';
-    button.setAttribute('aria-label', state.user ? `Account: ${state.user.displayName || state.user.username}` : 'Sign in');
+    button.textContent = state.user ? (state.user.displayName || state.user.username) : 'Admin sign in';
+    button.setAttribute('aria-label', state.user ? `Account: ${state.user.displayName || state.user.username}` : 'Admin sign in');
+    document.querySelectorAll('[data-action="write"], [data-save], [data-article-like], [data-article-save], #comment-form').forEach((element) => {
+      element.hidden = !state.user;
+    });
   }
   async function loadSession() {
     try { const data = await api('/api/me'); state.user = data.user; }
@@ -42,11 +61,13 @@
     const title = escape(article.title || 'Untitled story');
     const slug = encodeURIComponent(article.slug || article._id);
     const cover = article.imageUrl ? `<img src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="${index < 2 ? 'eager' : 'lazy'}" decoding="async">` : '<span class="story-placeholder" aria-hidden="true"></span>';
-    return `<article class="story-card" style="--i:${index % 8}"><a class="story-cover" href="/article/${slug}" aria-label="Read: ${title}">${cover}<span class="story-label">${escape(article.category || 'Football')}</span></a><p class="story-meta">${escape(article.category || 'Football')} <b></b> ${escape(dateLabel(article.publishedAt || article.createdAt || article.timestamp))}</p><h3 class="story-title"><a href="/article/${slug}">${title}</a></h3>${article.excerpt ? `<p class="story-excerpt">${escape(article.excerpt)}</p>` : ''}<div class="story-byline"><span>By <span>${escape(article.author || 'Gazette contributor')}</span></span><div class="story-card-actions"><button class="mini-action" data-save="${escape(article._id)}" aria-label="Save ${title}">♡ Save</button><span>${article.likeCount || 0} likes</span></div></div></article>`;
+    return `<article class="story-card" style="--i:${index % 8}"><a class="story-cover" href="/article/${slug}" aria-label="Read: ${title}">${cover}<span class="story-label">${escape(article.category || 'Football')}</span></a><p class="story-meta">${escape(article.category || 'Football')} <b></b> ${escape(dateLabel(article.publishedAt || article.createdAt || article.timestamp))}</p><h3 class="story-title"><a href="/article/${slug}">${title}</a></h3>${article.excerpt ? `<p class="story-excerpt">${escape(article.excerpt)}</p>` : ''}<div class="story-byline"><span>By <span>${escape(article.author || 'Gazette contributor')}</span></span><div class="story-card-actions"><button class="mini-action" data-save="${escape(article._id)}" aria-label="Save ${title}"${state.user ? '' : ' hidden'}>♡ Save</button><span>${article.likeCount || 0} likes</span></div></div></article>`;
   }
   function showEmpty(message, description = 'There are no published stories matching this view yet.', actionText = 'Write a story', action = 'write') {
     const arrow = action === 'retry' ? '↻' : '↗';
-    grid.innerHTML = `<div class="story-empty"><div><h3>${escape(message)}</h3><p>${escape(description)}</p></div><button class="button button-lime" data-action="${escape(action)}">${escape(actionText)} <span aria-hidden="true">${arrow}</span></button></div>`;
+    const button = action !== 'write' || state.user
+      ? `<button class="button button-lime" data-action="${escape(action)}">${escape(actionText)} <span aria-hidden="true">${arrow}</span></button>` : '';
+    grid.innerHTML = `<div class="story-empty"><div><h3>${escape(message)}</h3><p>${escape(description)}</p></div>${button}</div>`;
   }
   function transferCard(transfer, index) {
     const player = escape(transfer.playerName || 'Player not listed');
@@ -171,9 +192,35 @@
     nav.hidden = true;
   }
   function accountModal(mode = 'login') {
-    if (state.user) return showProfileModal();
-    const register = mode === 'register';
-    showModal(`<p class="eyebrow">THE GAZETTE COMMUNITY</p><h2 id="modal-heading">${register ? 'Find your voice.' : 'Welcome back.'}</h2><p class="modal-copy">${register ? 'Create an account to publish stories and join the conversation.' : 'Sign in to write and take part in the conversation.'}</p><div class="modal-tabs" role="tablist" aria-label="Account access"><button type="button" role="tab" data-auth-tab="login" aria-selected="${!register}">Sign in</button><button type="button" role="tab" data-auth-tab="register" aria-selected="${register}">Create account</button></div><form class="form-stack" id="auth-form"><label>Username<input name="username" autocomplete="username" required minlength="3" maxlength="30" pattern="[a-zA-Z0-9_]+" /></label><label>Password<input name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" required minlength="${register ? 10 : 1}" maxlength="128" /></label><div class="form-error" id="form-error" role="alert"></div><button class="button button-lime" type="submit">${register ? 'Create your account' : 'Sign in'} <span aria-hidden="true">↗</span></button></form>`, 'auth-modal');
+    if (state.user && mode === 'login') return showProfileModal();
+    const recovery = mode === 'recover';
+    const title = recovery ? 'Reset your password' : 'Admin sign in';
+    const password = recovery ? '' : '<label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>';
+    const alternate = recovery ? 'Back to sign in' : 'Forgot your password?';
+    showModal(`<p class="eyebrow">THE WRITING ROOM</p><h2 id="modal-heading">${title}</h2>
+      <form class="form-stack" id="auth-form" method="post" data-mode="${mode}">
+        <label>Email address<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+        ${password}<div class="form-error" id="auth-error" role="alert"></div>
+        <button class="button button-lime" type="submit">${recovery ? 'Send reset link' : 'Sign in'}</button>
+        <button class="button button-outline" type="button" data-auth-mode="${recovery ? 'login' : 'recover'}">${alternate}</button>
+      </form>`, 'auth-modal');
+  }
+  function showAdminEmailLink() {
+    const invite = adminEmailLink.type === 'invite';
+    showModal(`<h2 id="modal-heading">${invite ? 'Confirm your admin email' : 'Reset your admin password'}</h2>
+      <form class="form-stack" id="admin-verify-form" method="post">
+        <div class="form-error" id="auth-error" role="alert"></div>
+        <button class="button button-lime" type="submit">Continue</button>
+      </form>`, 'auth-modal');
+  }
+  function showAdminPasswordForm() {
+    showModal(`<h2 id="modal-heading">Set your admin password</h2>
+      <form class="form-stack" id="admin-password-form" method="post">
+        <label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+        <label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+        <div class="form-error" id="auth-error" role="alert"></div>
+        <button class="button button-lime" type="submit">Save password</button>
+      </form>`, 'auth-modal');
   }
   function showProfileModal() {
     showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">${escape(state.user.displayName || state.user.username)}</h2><p class="modal-copy">@${escape(state.user.username)} · ${escape(state.user.role || 'member')}</p><div class="profile-menu"><button class="button button-outline" data-my-stories>My stories</button><button class="button button-outline" data-my-saved>Saved stories</button><button class="button button-outline" data-edit-profile>Edit profile</button><button class="button button-outline" data-logout>Sign out</button></div>`, 'profile-modal');
@@ -182,7 +229,7 @@
     showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">Make it yours.</h2><form class="form-stack" id="profile-form"><label>Display name<input name="displayName" maxlength="60" minlength="2" value="${escape(state.user.displayName || state.user.username)}" required /></label><label>Favourite club<input name="favouriteClub" maxlength="60" value="${escape(state.user.favouriteClub || '')}" /></label><label>About you<textarea name="bio" maxlength="500" placeholder="A few words about your football life">${escape(state.user.bio || '')}</textarea></label><label>Avatar image URL<input name="avatarUrl" type="url" placeholder="HTTPS image URL" value="${escape(state.user.avatarUrl || '')}" /></label><div class="form-error" id="form-error" role="alert"></div><button class="button button-lime" type="submit">Save profile ↗</button></form>`, 'auth-modal');
   }
   function editorModal() {
-    if (!state.user) { accountModal(); toast('Sign in or create an account to start writing.'); return; }
+    if (!state.user) return accountModal();
     showModal(`<p class="eyebrow">THE WRITING ROOM</p><h2 id="modal-heading">Start with a feeling.</h2><p class="modal-copy">Save a draft to finish later, or publish your story to the front page.</p><form class="form-stack" id="editor-form"><label>Headline<input class="editor-title" name="title" maxlength="140" minlength="8" placeholder="Give your story a name" required /></label><label>Short introduction<input name="subtitle" maxlength="240" placeholder="What should readers know first?" /></label><label>Category<select name="category"><option>Analysis</option><option>Match review</option><option>Opinion</option><option>Transfers</option><option>Culture</option><option>Club stories</option><option>Football</option></select></label><label>Cover image URL (optional)<input name="imageUrl" type="url" placeholder="https://…" /></label><label>Your story<textarea class="editor-copy" name="content" minlength="50" maxlength="100000" placeholder="Start writing… Use a blank line between paragraphs." required></textarea></label><div class="editor-status" id="word-count">0 words · about 0 min read</div><div class="form-error" id="form-error" role="alert"></div><div class="editor-actions"><button class="button button-outline" type="submit" name="intent" value="draft">Save draft</button><button class="button button-lime" type="submit" name="intent" value="published">Publish story <span aria-hidden="true">↗</span></button></div></form>`, 'editor-modal');
   }
   async function myStoriesModal() {
@@ -199,7 +246,7 @@
   async function reviewStory(articleId) {
     const article = state.myArticles.find((item) => item.id === articleId);
     if (!article) return;
-    showModal(`<p class="eyebrow">DRAFT FOR YOUR APPROVAL · ${escape(article.category)}</p><h2 id="modal-heading">${escape(article.title)}</h2>${article.subtitle ? `<p class="modal-copy">${escape(article.subtitle)}</p>` : ''}<p class="modal-copy">${escape(article.excerpt || '')}</p><article class="draft-preview">${escape(article.content).split(/\n\s*\n/).map((paragraph) => `<p>${paragraph.replace(/\n/g, '<br>')}</p>`).join('')}</article><div class="form-error" id="form-error" role="alert"></div><div class="editor-actions"><button class="button button-outline" data-back-to-stories>Back to my stories</button><button class="button button-lime" data-approve-story="${escape(article.id)}">Approve & publish ↗</button></div>`, 'profile-modal');
+    showModal(`<p class="eyebrow">DRAFT FOR YOUR APPROVAL · ${escape(article.category)}</p><h2 id="modal-heading">${escape(article.title)}</h2>${article.subtitle ? `<p class="modal-copy">${escape(article.subtitle)}</p>` : ''}<p class="modal-copy">${escape(article.excerpt || '')}</p>${article.imageUrl ? `<img class="draft-cover" src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="lazy">` : ''}<article class="draft-preview">${articleContentHtml(article.content)}</article><div class="form-error" id="form-error" role="alert"></div><div class="editor-actions"><button class="button button-outline" data-back-to-stories>Back to my stories</button><button class="button button-lime" data-approve-story="${escape(article.id)}">Approve & publish ↗</button></div>`, 'profile-modal');
   }
   async function mySavedModal() {
     closeModal();
@@ -281,8 +328,8 @@
       const open = button.getAttribute('aria-expanded') !== 'true'; button.setAttribute('aria-expanded', String(open)); button.setAttribute('aria-label', open ? 'Close menu' : 'Open menu'); nav.hidden = !open;
     }
     if (event.target.closest('[data-close]') || event.target.matches('[data-backdrop]')) closeModal();
-    const tab = event.target.closest('[data-auth-tab]'); if (tab) accountModal(tab.dataset.authTab);
-    if (event.target.closest('[data-logout]')) { try { await api('/api/logout', { method: 'POST' }); state.user = null; updateAccountButton(); closeModal(); toast('You are signed out.'); } catch (error) { toast(error.message); } }
+    const authMode = event.target.closest('[data-auth-mode]'); if (authMode) accountModal(authMode.dataset.authMode);
+    if (event.target.closest('[data-logout]')) { try { await api('/api/logout', { method: 'POST' }); state.user = null; state.myArticles = []; updateAccountButton(); closeModal(); toast('You are signed out.'); } catch (error) { toast(error.message); } }
     if (event.target.closest('[data-my-stories]')) myStoriesModal();
     if (event.target.closest('[data-my-saved]')) mySavedModal();
     if (event.target.closest('[data-review-story]')) reviewStory(event.target.closest('[data-review-story]').dataset.reviewStory);
@@ -293,6 +340,7 @@
       try {
         await api(`/api/articles/${encodeURIComponent(button.dataset.approveStory)}`, { method: 'PUT', body: JSON.stringify({ status: 'published' }) });
         toast('Story approved and published.');
+        if (grid) loadArticles();
         await myStoriesModal();
       } catch (error) {
         const message = document.getElementById('form-error');
@@ -318,10 +366,48 @@
     }
   });
   document.addEventListener('submit', async (event) => {
-    if (event.target.id === 'auth-form') {
-      event.preventDefault(); const form = event.target; const data = new FormData(form); const isRegister = form.closest('.modal').querySelector('[data-auth-tab="register"]').getAttribute('aria-selected') === 'true'; const button = form.querySelector('[type="submit"]'); button.disabled = true; button.textContent = isRegister ? 'Creating account…' : 'Signing in…';
-      try { const result = await api(`/api/${isRegister ? 'register' : 'login'}`, { method: 'POST', body: JSON.stringify({ username: data.get('username'), password: data.get('password') }) }); state.user = result.user; updateAccountButton(); closeModal(); toast(isRegister ? 'Account created. Welcome to the Gazette.' : `Welcome back, ${state.user.displayName || state.user.username}.`); }
-      catch (error) { form.querySelector('#form-error').textContent = error.message; button.disabled = false; button.textContent = isRegister ? 'Create your account ↗' : 'Sign in ↗'; }
+    if (['auth-form', 'admin-verify-form', 'admin-password-form'].includes(event.target.id)) {
+      event.preventDefault();
+      const form = event.target;
+      const fields = new FormData(form);
+      const button = form.querySelector('[type="submit"]');
+      const errorRegion = form.querySelector('#auth-error');
+      const post = (url, body) => api(url, { method: 'POST', body: JSON.stringify(body) });
+      button.disabled = true;
+      errorRegion.textContent = '';
+      try {
+        const email = fields.get('email');
+        const password = fields.get('password');
+        if (form.id === 'admin-verify-form') {
+          await post('/api/admin/verify', adminEmailLink);
+          adminEmailLink = null;
+          history.replaceState({}, '', '/admin/access?step=password');
+          showAdminPasswordForm();
+        } else if (form.id === 'admin-password-form') {
+          if (password !== fields.get('confirmation')) throw new Error('The passwords do not match.');
+          await post('/api/admin/password', { password });
+          state.user = null;
+          state.myArticles = [];
+          updateAccountButton();
+          history.replaceState({}, '', '/');
+          accountModal();
+          toast('Password saved. Sign in with your email.');
+        } else if (form.dataset.mode === 'recover') {
+          await post('/api/admin/recover', { email });
+          accountModal();
+          toast('If this email belongs to the admin account, a reset link will arrive shortly.');
+        } else {
+          const result = await post('/api/login', { email, password });
+          state.user = result.user;
+          updateAccountButton();
+          if (grid) loadArticles();
+          showProfileModal();
+        }
+      } catch (error) {
+        errorRegion.textContent = error.message;
+        button.disabled = false;
+      }
+      return;
     }
     if (event.target.id === 'profile-form') {
       event.preventDefault(); const form = event.target; const data = new FormData(form); const button = form.querySelector('[type="submit"]'); button.disabled = true; button.textContent = 'Saving…';
@@ -370,7 +456,23 @@
   const sortFilter = document.getElementById('sort-filter'); if (sortFilter) sortFilter.value = params.get('sort') === 'popular' ? 'popular' : 'latest';
   window.addEventListener('scroll', () => document.getElementById('site-header')?.classList.toggle('scrolled', window.scrollY > 20), { passive: true });
   ensureArticleNavigation();
+  readArticle();
+  updateAccountButton();
+  const onAdminAccessPage = location.pathname === '/admin/access';
+  if (onAdminAccessPage) {
+    const link = new URLSearchParams(location.hash.slice(1));
+    const tokenHash = link.get('token_hash');
+    const type = link.get('type');
+    if (location.hash) history.replaceState({}, '', location.pathname + location.search);
+    if (tokenHash && ['invite', 'recovery'].includes(type)) {
+      adminEmailLink = { tokenHash, type };
+      showAdminEmailLink();
+    } else if (params.get('step') === 'password') {
+      showAdminPasswordForm();
+    } else {
+      accountModal();
+    }
+  }
   loadSession().then(() => { if (grid) loadArticles(); });
   loadTransfers();
-  readArticle();
 })();
