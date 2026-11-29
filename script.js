@@ -47,8 +47,25 @@
   function updateAccountButton() {
     const button = document.getElementById('account-button');
     if (!button) return;
-    button.textContent = state.user ? 'Account' : 'Sign in';
-    button.setAttribute('aria-label', state.user ? `Account: ${state.user.displayName || state.user.username}` : 'Sign in');
+    const name = state.user?.displayName?.trim() || state.user?.username || '';
+    const signedIn = Boolean(state.user);
+    button.classList.toggle('account-identity', signedIn);
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.setAttribute('aria-label', signedIn ? `Open profile for ${name}` : 'Sign in');
+    if (signedIn) {
+      const initials = name.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toUpperCase();
+      const role = state.user.role === 'admin' ? 'Editor' : 'Reader';
+      const avatarUrl = /^https:\/\//i.test(state.user.avatarUrl || '') ? state.user.avatarUrl : '';
+      button.title = name;
+      button.innerHTML = `<span class="account-avatar" aria-hidden="true"><span>${escape(initials)}</span>${avatarUrl ? `<img src="${escape(avatarUrl)}" alt="" referrerpolicy="no-referrer">` : ''}</span><span class="account-details"><span class="account-name">${escape(name)}</span><span class="account-role">${role}</span></span><span class="account-chevron" aria-hidden="true"></span>`;
+      const avatar = button.querySelector('img');
+      avatar?.addEventListener('error', () => avatar.remove(), { once: true });
+    } else {
+      button.removeAttribute('title');
+      button.textContent = 'Sign in';
+    }
+    const mobileAccount = document.querySelector('.mobile-nav [data-action="account"]');
+    if (mobileAccount) mobileAccount.textContent = signedIn ? name : 'Sign in';
     document.querySelectorAll('[data-action="write"]').forEach((element) => { element.hidden = !state.user; });
     document.querySelectorAll('[data-action="register"], [data-comment-sign-in]').forEach((element) => { element.hidden = Boolean(state.user); });
     const commentForm = document.getElementById('comment-form');
