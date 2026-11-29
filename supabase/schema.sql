@@ -28,7 +28,7 @@ create table if not exists public.articles (
   category text not null default 'Football',
   tags text[] not null default '{}',
   slug text not null,
-  status text not null default 'published' check (status in ('draft', 'published', 'archived', 'removed')),
+  status text not null default 'published' check (status in ('draft', 'pending_review', 'published', 'archived', 'removed')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   published_at timestamptz

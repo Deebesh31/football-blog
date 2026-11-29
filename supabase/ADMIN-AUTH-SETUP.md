@@ -1,6 +1,6 @@
 # Set up the Gazette admin account
 
-The blog supports reader accounts and one invited editor. Readers confirm their email before signing in to comment, like, and save stories. The editor uses the same sign-in to manage articles. The browser can reopen a remembered session for up to 30 days after its latest refresh. Signing out ends that browser session.
+The blog supports reader accounts and one invited editor. Readers confirm their email before signing in to comment, like, save, and submit stories. The editor uses the same sign-in to manage articles. The browser can reopen a remembered session for up to 30 days after its latest refresh. Signing out ends that browser session.
 
 ## 1. Configure Supabase
 
@@ -61,6 +61,8 @@ end $$;
 Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` on the Express host using the same project as `SUPABASE_DB_URL`. The URL is the project API URL. The key is the publishable key or legacy anon key. Production also needs `NODE_ENV=production` and HTTPS. The app's existing Postgres connection needs access to the admin mapping and to read `auth.users` and `auth.sessions`; the Supabase `postgres` account used in the default setup has that access.
 
 Once the updated blog is deployed, open the invitation email, click **Continue**, and set your password. Select **Sign in**, then open **Account → My stories** to see articles under the admin byline. Readers can use **Create account** on the site. **Forgot your password?** is available to both account types.
+
+For an existing project, run [story-review.sql](story-review.sql) before deploying reader submissions. Readers can edit drafts under **Account → My stories** and select **Submit for review** when ready. The editor can open **Account → Review submissions** to publish a story under the reader’s byline or return it to the reader’s drafts.
 
 If Supabase's default reset template opens the homepage, the blog reads the recovery session from the redirect and opens the password form after you click **Continue**. Open a fresh link after deploying the fix because Supabase reset links are single-use. Using the template above keeps the confirmation step on the blog.
 

@@ -115,9 +115,32 @@ app.put('/api/me', auth, sameOrigin, requireDb, asyncRoute(async (req, res) => {
   if (!result.rows[0]) return res.status(401).json({ error: 'Account not found.' });
   res.json({ user: publicUser(result.rows[0]) });
 }));
-app.get('/api/my/articles', auth, adminAuth.requireAdmin, requireDb, asyncRoute(async (req, res) => {
+app.get('/api/my/articles', auth, requireDb, asyncRoute(async (req, res) => {
   const result = await db.query(`SELECT id, title, subtitle, excerpt, content, image_url AS "imageUrl", image_alt AS "imageAlt", status, slug, updated_at AS "updatedAt", category FROM public.articles WHERE author_id = $1 ORDER BY updated_at DESC LIMIT 50`, [req.authUserId]);
   res.json({ items: result.rows });
+}));
+app.get('/api/admin/story-submissions', auth, adminAuth.requireAdmin, requireDb, asyncRoute(async (req, res) => {
+  const result = await db.query(`
+    SELECT id, title, subtitle, category, content, author, image_url AS "imageUrl", image_alt AS "imageAlt",
+      extract(epoch FROM updated_at)::text AS revision
+    FROM public.articles WHERE status = 'pending_review' ORDER BY updated_at, id LIMIT 50
+  `);
+  res.json({ items: result.rows });
+}));
+app.post('/api/admin/story-submissions/:id/decision', auth, adminAuth.requireAdmin, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+  const { decision, revision } = req.body ?? {};
+  if (!['publish', 'return'].includes(decision) || typeof revision !== 'string' || !/^\d{1,15}\.\d{6}$/.test(revision)) {
+    return res.status(400).json({ error: 'Open the submission again before making a decision.' });
+  }
+  const status = decision === 'publish' ? 'published' : 'draft';
+  const result = await db.query(`
+    UPDATE public.articles SET status = $2, updated_at = statement_timestamp(),
+      published_at = CASE WHEN $2 = 'published' THEN statement_timestamp() ELSE NULL END
+    WHERE id = $1 AND status = 'pending_review' AND extract(epoch FROM updated_at)::text = $3
+    RETURNING id, slug, status
+  `, [req.params.id, status, revision]);
+  if (!result.rowCount) return res.status(409).json({ error: 'This submission has changed. Reopen it from the review queue.' });
+  res.json({ article: result.rows[0] });
 }));
 app.get('/api/my/saved', auth, requireDb, asyncRoute(async (req, res) => {
   const result = await db.query(`SELECT a.id, a.title, a.excerpt, a.image_url AS "imageUrl", a.author, a.category, a.slug, a.published_at AS "publishedAt" FROM public.bookmarks b JOIN public.articles a ON a.id = b.article_id WHERE b.user_id = $1 AND a.status = 'published' ORDER BY b.created_at DESC LIMIT 50`, [req.authUserId]);
@@ -159,7 +182,11 @@ app.get('/api/articles/:id', requireDb, asyncRoute(async (req, res) => {
   const comments = await db.query(`SELECT id, author, body, created_at AS "createdAt", parent_id AS "parentId" FROM public.comments WHERE article_id = $1 AND status = 'visible' ORDER BY created_at ASC LIMIT 200`, [article.id]);
   res.json({ ...article, comments: comments.rows });
 }));
-app.post('/api/articles', auth, adminAuth.requireAdmin, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+app.post('/api/articles', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+  const isEditor = req.account.role === 'admin';
+  if (!isEditor && req.body.status !== undefined && !['draft', 'pending_review'].includes(req.body.status)) {
+    return res.status(403).json({ error: 'Submit your story for review so the editor can publish it.' });
+  }
   const title = String(req.body.title || '').trim();
   const content = String(req.body.content || '').trim();
   if (title.length < 8 || title.length > 140) return res.status(400).json({ error: 'Headlines must be between 8 and 140 characters.' });
@@ -171,7 +198,9 @@ app.post('/api/articles', auth, adminAuth.requireAdmin, sameOrigin, communityRat
   const user = userResult.rows[0];
   const id = crypto.randomUUID();
   const slug = `${slugify(title)}-${id.slice(0, 8)}`;
-  const status = req.body.status === 'published' ? 'published' : 'draft';
+  let status = 'draft';
+  if (isEditor && req.body.status === 'published') status = 'published';
+  if (!isEditor && req.body.status === 'pending_review') status = 'pending_review';
   const now = new Date();
   const result = await db.query(`INSERT INTO public.articles (id,title,subtitle,content,excerpt,image_url,image_alt,author,author_id,timestamp,category,tags,slug,status,created_at,updated_at,published_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15,$16)
@@ -179,18 +208,28 @@ app.post('/api/articles', auth, adminAuth.requireAdmin, sameOrigin, communityRat
   [id, title, String(req.body.subtitle || '').slice(0, 240), content, String(req.body.excerpt || content.slice(0, 220)).slice(0, 300), imageUrl, String(req.body.imageAlt || '').slice(0, 200), user.displayName || user.username, req.authUserId, now.toISOString(), String(req.body.category || 'Football').slice(0, 48), Array.isArray(req.body.tags) ? req.body.tags.slice(0, 8).map((tag) => String(tag).slice(0, 32)) : [], slug, status, now, status === 'published' ? now : null]);
   res.status(201).json({ article: result.rows[0] });
 }));
-app.put('/api/articles/:id', auth, adminAuth.requireAdmin, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
-  const existing = await db.query('SELECT id FROM public.articles WHERE id = $1 AND author_id = $2', [req.params.id, req.authUserId]);
-  if (!existing.rowCount) return res.status(404).json({ error: 'Story not found.' });
+app.put('/api/articles/:id', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+  const isEditor = req.account.role === 'admin';
+  const supportedStatuses = isEditor ? ['draft', 'published', 'archived'] : ['draft', 'pending_review'];
+  if (!isEditor && req.body.status !== undefined && !supportedStatuses.includes(req.body.status)) {
+    return res.status(403).json({ error: 'Submit your story for review so the editor can publish it.' });
+  }
   const title = req.body.title === undefined ? null : String(req.body.title).trim();
   const content = req.body.content === undefined ? null : String(req.body.content).trim();
   if (title !== null && (title.length < 8 || title.length > 140)) return res.status(400).json({ error: 'Headlines must be between 8 and 140 characters.' });
   if (content !== null && (content.length < 50 || content.length > 100000)) return res.status(400).json({ error: 'Stories must contain at least 50 characters and stay under 100,000.' });
   const imageUrl = req.body.imageUrl === undefined ? null : String(req.body.imageUrl).trim();
-  if (imageUrl && !validator.isURL(imageUrl, { protocols: ['https'], require_protocol: true })) return res.status(400).json({ error: 'Use a valid HTTPS cover image URL.' });
-  const status = ['draft','published','archived'].includes(req.body.status) ? req.body.status : null;
-  const result = await db.query(`UPDATE public.articles SET title = coalesce($3,title), subtitle = coalesce($4,subtitle), content = coalesce($5,content), excerpt = coalesce($6,excerpt), image_url = coalesce($7,image_url), image_alt = coalesce($8,image_alt), category = coalesce($9,category), status = coalesce($10,status), slug = CASE WHEN $3 IS NULL THEN slug ELSE $11 END, updated_at = now(), published_at = CASE WHEN $10 = 'published' AND status <> 'published' THEN now() ELSE published_at END WHERE id = $1 AND author_id = $2 RETURNING *`,
-    [req.params.id, req.authUserId, title, req.body.subtitle === undefined ? null : String(req.body.subtitle).slice(0,240), content, req.body.excerpt === undefined ? null : String(req.body.excerpt).slice(0,300), imageUrl, req.body.imageAlt === undefined ? null : String(req.body.imageAlt).slice(0,200), req.body.category === undefined ? null : String(req.body.category).slice(0,48), status, title ? `${slugify(title)}-${crypto.randomUUID().slice(0,8)}` : null]);
+  if (imageUrl && (!validator.isURL(imageUrl, { protocols: ['https'], require_protocol: true }) || imageUrl.length > 1000)) return res.status(400).json({ error: 'Use a valid HTTPS cover image URL.' });
+  const status = supportedStatuses.includes(req.body.status) ? req.body.status : null;
+  const result = await db.query(`
+    UPDATE public.articles SET title = coalesce($3,title), subtitle = coalesce($4,subtitle),
+      content = coalesce($5,content), excerpt = coalesce($6,left($5,220),excerpt), image_url = coalesce($7,image_url),
+      image_alt = coalesce($8,image_alt), category = coalesce($9,category), status = coalesce($10,status),
+      slug = CASE WHEN $3 IS NULL OR $3 = title THEN slug ELSE $11 END, updated_at = statement_timestamp(),
+      published_at = CASE WHEN $10 = 'published' AND status <> 'published' THEN statement_timestamp() ELSE published_at END
+    WHERE id = $1 AND author_id = $2 AND ($12::boolean OR status = 'draft') RETURNING *`,
+    [req.params.id, req.authUserId, title, req.body.subtitle === undefined ? null : String(req.body.subtitle).slice(0,240), content, req.body.excerpt === undefined ? null : String(req.body.excerpt).slice(0,300), imageUrl, req.body.imageAlt === undefined ? null : String(req.body.imageAlt).slice(0,200), req.body.category === undefined ? null : String(req.body.category).slice(0,48), status, title ? `${slugify(title)}-${crypto.randomUUID().slice(0,8)}` : null, isEditor]);
+  if (!result.rowCount) return res.status(404).json({ error: 'No editable draft was found.' });
   res.json({ article: result.rows[0] });
 }));
 app.delete('/api/articles/:id', auth, adminAuth.requireAdmin, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {

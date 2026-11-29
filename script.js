@@ -49,7 +49,7 @@
     if (!button) return;
     button.textContent = state.user ? 'Account' : 'Sign in';
     button.setAttribute('aria-label', state.user ? `Account: ${state.user.displayName || state.user.username}` : 'Sign in');
-    document.querySelectorAll('[data-action="write"]').forEach((element) => { element.hidden = state.user?.role !== 'admin'; });
+    document.querySelectorAll('[data-action="write"]').forEach((element) => { element.hidden = !state.user; });
     document.querySelectorAll('[data-action="register"], [data-comment-sign-in]').forEach((element) => { element.hidden = Boolean(state.user); });
     const commentForm = document.getElementById('comment-form');
     if (commentForm) commentForm.hidden = !state.user;
@@ -292,31 +292,65 @@
     }
   }
   function showProfileModal() {
-    showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">${escape(state.user.displayName || state.user.username)}</h2><div class="profile-menu">${state.user.role === 'admin' ? '<button class="button button-outline" data-my-stories>My stories</button>' : ''}<button class="button button-outline" data-my-saved>Saved stories</button><button class="button button-outline" data-edit-profile>Edit profile</button><button class="button button-outline" data-logout>Sign out</button></div>`, 'profile-modal');
+    const queue = state.user.role === 'admin' ? '<button class="button button-outline" data-review-queue>Review submissions</button>' : '';
+    showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">${escape(state.user.displayName || state.user.username)}</h2><div class="profile-menu"><button class="button button-outline" data-my-stories>My stories</button>${queue}<button class="button button-outline" data-my-saved>Saved stories</button><button class="button button-outline" data-edit-profile>Edit profile</button><button class="button button-outline" data-logout>Sign out</button></div>`, 'profile-modal');
   }
   function editProfileModal() {
     showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">Make it yours.</h2><form class="form-stack" id="profile-form"><label>Display name<input name="displayName" maxlength="60" minlength="2" value="${escape(state.user.displayName || state.user.username)}" required /></label><label>Favourite club<input name="favouriteClub" maxlength="60" value="${escape(state.user.favouriteClub || '')}" /></label><label>About you<textarea name="bio" maxlength="500" placeholder="A few words about your football life">${escape(state.user.bio || '')}</textarea></label><label>Avatar image URL<input name="avatarUrl" type="url" placeholder="HTTPS image URL" value="${escape(state.user.avatarUrl || '')}" /></label><div class="form-error" id="form-error" role="alert"></div><button class="button button-lime" type="submit">Save profile ↗</button></form>`, 'auth-modal');
   }
-  function editorModal() {
+  function editorModal(article = {}) {
     if (!state.user) return accountModal();
-    if (state.user.role !== 'admin') return showProfileModal();
-    showModal(`<p class="eyebrow">THE WRITING ROOM</p><h2 id="modal-heading">Start with a feeling.</h2><p class="modal-copy">Save a draft to finish later, or publish your story to the front page.</p><form class="form-stack" id="editor-form"><label>Headline<input class="editor-title" name="title" maxlength="140" minlength="8" placeholder="Give your story a name" required /></label><label>Short introduction<input name="subtitle" maxlength="240" placeholder="What should readers know first?" /></label><label>Category<select name="category"><option>Analysis</option><option>Match review</option><option>Opinion</option><option>Transfers</option><option>Culture</option><option>Club stories</option><option>Football</option></select></label><label>Cover image URL (optional)<input name="imageUrl" type="url" placeholder="https://…" /></label><label>Your story<textarea class="editor-copy" name="content" minlength="50" maxlength="100000" placeholder="Start writing… Use a blank line between paragraphs." required></textarea></label><div class="editor-status" id="word-count">0 words · about 0 min read</div><div class="form-error" id="form-error" role="alert"></div><div class="editor-actions"><button class="button button-outline" type="submit" name="intent" value="draft">Save draft</button><button class="button button-lime" type="submit" name="intent" value="published">Publish story <span aria-hidden="true">↗</span></button></div></form>`, 'editor-modal');
+    const isEditor = state.user.role === 'admin';
+    const categories = ['Analysis', 'Match review', 'Opinion', 'Transfers', 'Culture', 'Club stories', 'Football'];
+    if (article.category && !categories.includes(article.category)) categories.push(article.category);
+    const options = categories.map(category => `<option${category === article.category ? ' selected' : ''}>${escape(category)}</option>`).join('');
+    const words = article.content?.trim().split(/\s+/).filter(Boolean).length || 0;
+    showModal(`<p class="eyebrow">THE WRITING ROOM</p><h2 id="modal-heading">${article.id ? 'Edit your draft' : 'Write a story'}</h2><p class="modal-copy">${isEditor ? 'Save a draft or publish it to the front page.' : 'Save a private draft and submit it when it’s ready for the editor.'}</p>
+      <form class="form-stack" id="editor-form" data-article-id="${escape(article.id || '')}">
+        <label>Headline<input class="editor-title" name="title" maxlength="140" minlength="8" value="${escape(article.title || '')}" required></label>
+        <label>Short introduction<input name="subtitle" maxlength="240" value="${escape(article.subtitle || '')}"></label>
+        <label>Category<select name="category">${options}</select></label>
+        <label>Cover image URL (optional)<input name="imageUrl" type="url" maxlength="1000" placeholder="https://…" value="${escape(article.imageUrl || '')}"></label>
+        <label>Your story<textarea class="editor-copy" name="content" minlength="50" maxlength="100000" required placeholder="Use a blank line between paragraphs.">${escape(article.content || '')}</textarea></label>
+        <div class="editor-status" id="word-count">${words} words · about ${words ? Math.max(1, Math.ceil(words / 220)) : 0} min read</div>
+        <div class="form-error" id="form-error" role="alert"></div>
+        <div class="editor-actions"><button class="button button-outline" type="submit" value="draft">Save draft</button><button class="button button-lime" type="submit" value="${isEditor ? 'published' : 'pending_review'}">${isEditor ? 'Publish story' : 'Submit for review'}</button></div>
+      </form>`, 'editor-modal');
   }
   async function myStoriesModal() {
-    closeModal();
-    showModal(`<p class="eyebrow">YOUR WRITING ROOM</p><h2 id="modal-heading">Your stories.</h2><p class="modal-copy">Drafts are private until you publish. Published stories appear on the front page.</p><div id="my-stories-content">Loading your stories…</div><button class="button button-lime" data-action="write">Write a story ↗</button>`, 'profile-modal');
+    showModal('<p class="eyebrow">YOUR WRITING ROOM</p><h2 id="modal-heading">My stories</h2><div id="my-stories-content" aria-live="polite">Loading your stories…</div><button class="button button-lime" data-action="write">Write a story ↗</button>', 'profile-modal');
+    const target = document.getElementById('my-stories-content');
     try {
       const data = await api('/api/my/articles');
+      if (!target.isConnected) return;
       state.myArticles = data.items;
-      const target = document.getElementById('my-stories-content');
-      if (!data.items.length) target.innerHTML = '<p class="modal-copy">No stories yet. Your first idea can start here.</p>';
-      else target.innerHTML = `<ul class="my-story-list">${data.items.map((article) => `<li><span>${escape(article.title)}</span><span>${escape(article.status)}</span>${article.status === 'draft' ? `<button class="button button-outline" data-review-story="${escape(article.id)}">Review</button>` : ''}</li>`).join('')}</ul>`;
-    } catch (error) { const target = document.getElementById('my-stories-content'); if (target) target.textContent = error.message; }
+      const statusLabels = { pending_review: 'Awaiting review', draft: 'Draft', published: 'Published', archived: 'Archived', removed: 'Removed' };
+      target.innerHTML = data.items.length ? `<ul class="my-story-list">${data.items.map(article => `<li><span>${escape(article.title)}</span><span>${escape(statusLabels[article.status] || article.status)}</span>${article.status === 'draft' ? `<button class="button button-outline" data-edit-draft="${escape(article.id)}">Edit draft</button>` : ''}</li>`).join('')}</ul>` : '<p class="modal-copy">You haven’t written any stories yet.</p>';
+    } catch (error) { target.textContent = error.message; }
   }
-  async function reviewStory(articleId) {
-    const article = state.myArticles.find((item) => item.id === articleId);
-    if (!article) return;
-    showModal(`<p class="eyebrow">DRAFT FOR YOUR APPROVAL · ${escape(article.category)}</p><h2 id="modal-heading">${escape(article.title)}</h2>${article.subtitle ? `<p class="modal-copy">${escape(article.subtitle)}</p>` : ''}<p class="modal-copy">${escape(article.excerpt || '')}</p>${article.imageUrl ? `<img class="draft-cover" src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="lazy">` : ''}<article class="draft-preview">${articleContentHtml(article.content)}</article><div class="form-error" id="form-error" role="alert"></div><div class="editor-actions"><button class="button button-outline" data-back-to-stories>Back to my stories</button><button class="button button-lime" data-approve-story="${escape(article.id)}">Approve & publish ↗</button></div>`, 'profile-modal');
+  async function reviewQueueModal() {
+    showModal('<h2 id="modal-heading">Review submissions</h2><div id="review-queue-content" aria-live="polite">Loading submissions…</div>', 'profile-modal');
+    const target = document.getElementById('review-queue-content');
+    try {
+      const { items } = await api('/api/admin/story-submissions');
+      if (!target.isConnected) return;
+      if (!items.length) {
+        target.innerHTML = '<p class="modal-copy">No stories are waiting for review.</p>';
+        return;
+      }
+      target.innerHTML = `<ul class="my-story-list">${items.map((article, index) => `<li><span>${escape(article.title)}</span><span>${escape(article.author)}</span><button class="button button-outline" data-submission-index="${index}">Review</button></li>`).join('')}</ul>`;
+      target.addEventListener('click', event => {
+        const button = event.target.closest('[data-submission-index]');
+        if (button) reviewSubmission(items[Number(button.dataset.submissionIndex)]);
+      });
+    } catch (error) { target.textContent = error.message; }
+  }
+  function reviewSubmission(article) {
+    showModal(`<p class="eyebrow">${escape(article.category)}</p><h2 id="modal-heading">${escape(article.title)}</h2><p class="modal-copy">By ${escape(article.author)}</p>${article.subtitle ? `<p class="modal-copy">${escape(article.subtitle)}</p>` : ''}${article.imageUrl ? `<img class="draft-cover" src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="lazy">` : ''}<article class="draft-preview">${articleContentHtml(article.content)}</article>
+      <form id="review-decision-form" data-article-id="${escape(article.id)}" data-revision="${escape(article.revision)}">
+        <div class="form-error" id="form-error" role="alert"></div>
+        <div class="editor-actions"><button class="button button-outline" type="button" data-review-queue>Back to submissions</button><button class="button button-outline" type="submit" value="return">Return to draft</button><button class="button button-lime" type="submit" value="publish">Approve &amp; publish</button></div>
+      </form>`, 'editor-modal');
   }
   async function mySavedModal() {
     closeModal();
@@ -403,21 +437,11 @@
     if (event.target.closest('[data-logout]')) { try { await api('/api/logout', { method: 'POST' }); state.user = null; state.myArticles = []; updateAccountButton(); closeModal(); toast('You are signed out.'); } catch (error) { toast(error.message); } }
     if (event.target.closest('[data-my-stories]')) myStoriesModal();
     if (event.target.closest('[data-my-saved]')) mySavedModal();
-    if (event.target.closest('[data-review-story]')) reviewStory(event.target.closest('[data-review-story]').dataset.reviewStory);
-    if (event.target.closest('[data-back-to-stories]')) myStoriesModal();
-    if (event.target.closest('[data-approve-story]')) {
-      const button = event.target.closest('[data-approve-story]');
-      button.disabled = true;
-      try {
-        await api(`/api/articles/${encodeURIComponent(button.dataset.approveStory)}`, { method: 'PUT', body: JSON.stringify({ status: 'published' }) });
-        toast('Story approved and published.');
-        if (grid) loadArticles();
-        await myStoriesModal();
-      } catch (error) {
-        const message = document.getElementById('form-error');
-        if (message) message.textContent = error.message;
-        button.disabled = false;
-      }
+    if (event.target.closest('[data-review-queue]')) reviewQueueModal();
+    const draft = event.target.closest('[data-edit-draft]');
+    if (draft) {
+      const article = state.myArticles.find(item => item.id === draft.dataset.editDraft && item.status === 'draft');
+      if (article) editorModal(article);
     }
     if (event.target.closest('[data-edit-profile]')) editProfileModal();
     if (event.target.closest('[data-save]')) {
@@ -496,9 +520,43 @@
       catch (error) { form.querySelector('#form-error').textContent = error.message; button.disabled = false; button.textContent = 'Save profile ↗'; }
     }
     if (event.target.id === 'editor-form') {
-      event.preventDefault(); const form = event.target; const data = new FormData(form); const intent = event.submitter?.value || 'draft'; const button = event.submitter; button.disabled = true; button.textContent = intent === 'published' ? 'Publishing…' : 'Saving…';
-      try { await api('/api/articles', { method: 'POST', body: JSON.stringify({ title: data.get('title'), subtitle: data.get('subtitle'), category: data.get('category'), imageUrl: data.get('imageUrl'), content: data.get('content'), status: intent }) }); closeModal(); toast(intent === 'published' ? 'Your story is on the front page.' : 'Draft saved. Pick it up whenever you’re ready.'); await loadArticles(); }
-      catch (error) { form.querySelector('#form-error').textContent = error.message; button.disabled = false; button.textContent = intent === 'published' ? 'Publish story ↗' : 'Save draft'; }
+      event.preventDefault();
+      const form = event.target;
+      const { articleId } = form.dataset;
+      const status = event.submitter?.value || 'draft';
+      const buttons = [...form.querySelectorAll('[type="submit"]')];
+      buttons.forEach(button => { button.disabled = true; });
+      const body = Object.fromEntries(new FormData(form));
+      try {
+        const url = articleId ? `/api/articles/${encodeURIComponent(articleId)}` : '/api/articles';
+        await api(url, { method: articleId ? 'PUT' : 'POST', body: JSON.stringify({ ...body, status }) });
+        const messages = { published: 'Your story is published.', pending_review: 'Story submitted for review.', draft: 'Draft saved.' };
+        toast(messages[status]);
+        if (status === 'published' && grid) loadArticles();
+        if (form.isConnected) await myStoriesModal();
+      } catch (error) {
+        form.querySelector('#form-error').textContent = error.message;
+        buttons.forEach(button => { button.disabled = false; });
+      }
+    }
+    if (event.target.id === 'review-decision-form') {
+      event.preventDefault();
+      const form = event.target;
+      const decision = event.submitter?.value;
+      if (!decision) return;
+      const buttons = [...form.querySelectorAll('button')];
+      buttons.forEach(button => { button.disabled = true; });
+      try {
+        await api(`/api/admin/story-submissions/${encodeURIComponent(form.dataset.articleId)}/decision`, {
+          method: 'POST', body: JSON.stringify({ decision, revision: form.dataset.revision }),
+        });
+        toast(decision === 'publish' ? 'Story approved and published.' : 'Story returned to the writer’s drafts.');
+        if (decision === 'publish' && grid) loadArticles();
+        if (form.isConnected) await reviewQueueModal();
+      } catch (error) {
+        form.querySelector('#form-error').textContent = error.message;
+        buttons.forEach(button => { button.disabled = false; });
+      }
     }
     if (event.target.id === 'comment-form') {
       event.preventDefault(); if (!state.user) return accountModal(); const form = event.target; const field = form.elements.body;

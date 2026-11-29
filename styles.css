@@ -446,6 +446,10 @@ textarea:focus-visible {
   letter-spacing: .2px;
 }
 
+.profile-menu, .editor-actions {
+  flex-wrap: wrap;
+}
+
 .editor-actions {
   position: sticky;
   bottom: -1px;
