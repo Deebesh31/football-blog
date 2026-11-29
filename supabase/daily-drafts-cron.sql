@@ -1,9 +1,14 @@
 -- First create these three named secrets in Supabase Vault. See DAILY-DRAFTS-SETUP.md.
 -- The private x-draft-token guards the function independently of the public API key.
 
+-- Replace the previous schedule on reruns so this script stays idempotent.
+select cron.unschedule(jobid)
+from cron.job
+where jobname = 'daily-football-draft';
+
 select cron.schedule(
   'daily-football-draft',
-  '40 4 * * *',
+  '40 0,4,9,14,19 * * *',
   $job$
   select net.http_post(
     url := (select decrypted_secret from vault.decrypted_secrets where name = 'daily_draft_url'),
