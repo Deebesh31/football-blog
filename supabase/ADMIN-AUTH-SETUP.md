@@ -56,4 +56,8 @@ Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` on the Express host using the 
 
 Once the updated blog is deployed, open the invitation email, click **Continue**, and set your password. Select **Admin sign in**, then open **Account → My stories** to review daily drafts. **Forgot your password?** sends a reset link to the admin email.
 
+If Supabase's default reset template opens the homepage, the blog reads the recovery session from the redirect and opens the password form after you click **Continue**. Open a fresh link after deploying the fix because Supabase reset links are single-use. Using the template above keeps the confirmation step on the blog.
+
+For a missing email, look in the Render service logs for `Supabase password recovery failed` or `Supabase accepted the admin password recovery request` after one attempt. If Supabase accepted the request, check **Logs → Auth** in the Supabase project and your mail provider's delivery logs.
+
 If the daily draft function is already deployed, redeploy it after adding the admin mapping. It now reads the mapped profile directly. New daily drafts appear under that profile.

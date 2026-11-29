@@ -9,6 +9,7 @@ const COOKIES = {
   password: 'gg_admin_password',
 };
 const DAY = 24 * 60 * 60 * 1000;
+const PASSWORD_SETUP_TTL = 10 * 60 * 1000;
 const cookieOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production' };
 const siteCookies = { ...cookieOptions, path: '/' };
 const passwordCookie = { ...cookieOptions, path: '/api/admin/password' };
@@ -33,7 +34,14 @@ async function requestAuth(endpoint, { method = 'GET', body, token } = {}) {
     });
     if (response.ok) return { ok: true, data: response.status === 204 ? null : await response.json() };
     const error = await response.json().catch(() => ({}));
-    return { ok: false, status: response.status, code: error.error_code || error.code };
+    const gatewayCode = response.headers.get('sb-error-code') || '';
+    const rawCode = error.error_code || gatewayCode || error.code;
+    const code = typeof rawCode === 'string' && /^[a-z0-9_]{1,80}$/i.test(rawCode) ? rawCode : undefined;
+    const rejectedKey = [401, 403].includes(response.status) && (
+      /^UNAUTHORIZED_.*API_KEY/i.test(gatewayCode)
+      || /^(invalid api key|no api key found in request)\.?$/i.test(error.message || '')
+    );
+    return { ok: false, status: response.status, code, rejectedKey };
   } catch {
     return { ok: false, status: 503 };
   }
@@ -55,19 +63,18 @@ function setSession(res, tokens) {
   res.cookie(COOKIES.refresh, tokens.refresh_token, { ...siteCookies, maxAge: 30 * DAY });
 }
 
-function sessionId(token) {
+function verifiedClaims(token) {
   // Only called after Supabase has issued or validated the access token.
   try {
-    const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
-    return validator.isUUID(claims.session_id || '') ? claims.session_id : null;
+    return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
   } catch {
     return null;
   }
 }
 
 async function findAdmin(user, token) {
-  const providerSessionId = sessionId(token);
-  if (!user?.email_confirmed_at || !providerSessionId) return null;
+  const providerSessionId = verifiedClaims(token)?.session_id;
+  if (!user?.email_confirmed_at || typeof providerSessionId !== 'string' || !validator.isUUID(providerSessionId)) return null;
   const result = await db.query(`
     SELECT p.id, p.username, p.display_name AS "displayName", p.bio,
       p.favourite_club AS "favouriteClub", p.avatar_url AS "avatarUrl", p.role
@@ -80,6 +87,9 @@ async function findAdmin(user, token) {
 }
 
 function providerError(res, result, fallback) {
+  if (result.rejectedKey) {
+    return res.status(503).json({ error: 'Supabase rejected the sign-in configuration. Check the Project URL and publishable key in Render.' });
+  }
   if (result.status === 429) return res.status(429).json({ error: 'Too many attempts. Please try again later.' });
   if (result.status >= 500) return res.status(503).json({ error: 'The sign-in service is temporarily unavailable.' });
   return res.status(401).json({ error: fallback });
@@ -96,7 +106,7 @@ async function getSession(req) {
   if (access) {
     const user = await requestAuth('user', { token: access });
     if (user.ok) return { ok: true, user: user.data, access };
-    if (![401, 403].includes(user.status)) return user;
+    if (user.rejectedKey || ![401, 403].includes(user.status)) return user;
   }
   const refresh = cookieValue(req, COOKIES.refresh);
   if (!refresh) return { ok: false, status: 401 };
@@ -115,7 +125,7 @@ async function authorize(req, res, next) {
   if (!db.isConnected() || !isConfigured()) return res.status(503).json({ error: 'Admin sign-in is temporarily unavailable.' });
   const session = await getSession(req);
   if (!session.ok) {
-    if ([400, 401, 403].includes(session.status)) clearSession(res);
+    if (!session.rejectedKey && [400, 401, 403].includes(session.status)) clearSession(res);
     return providerError(res, session, 'Please sign in again.');
   }
   const admin = await findAdmin(session.user, session.access);
@@ -137,6 +147,7 @@ async function login(req, res) {
   }
   const result = await requestAuth('token?grant_type=password', { method: 'POST', body: { email, password } });
   if (!result.ok) {
+    console.warn('Supabase admin sign-in failed:', result.status, result.rejectedKey ? 'api_key_rejected' : result.code || 'no_error_code');
     const error = result.code === 'email_not_confirmed'
       ? 'Confirm your email using the link in your inbox first.'
       : 'Email or password was not recognized.';
@@ -151,12 +162,12 @@ async function login(req, res) {
 
 async function logout(req, res) {
   const session = await getSession(req);
-  if (!session.ok && (session.status >= 500 || session.status === 429)) {
+  if (!session.ok && (session.rejectedKey || session.status >= 500 || session.status === 429)) {
     return providerError(res, session, 'Could not sign out. Try again.');
   }
   if (session.ok) {
     const result = await requestAuth('logout?scope=local', { method: 'POST', token: session.access });
-    if (!result.ok && ![401, 403, 404].includes(result.status)) {
+    if (!result.ok && (result.rejectedKey || ![401, 403, 404].includes(result.status))) {
       if (session.tokens) setSession(res, session.tokens);
       return providerError(res, result, 'Could not sign out. Try again.');
     }
@@ -169,18 +180,29 @@ async function recover(req, res) {
   const email = String(req.body?.email ?? '').trim().toLowerCase();
   if (!validator.isEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
   const admin = await db.query(`
-    SELECT 1 FROM public.gazette_admin a JOIN auth.users u ON u.id = a.auth_user_id
-    WHERE lower(u.email) = $1 AND u.email_confirmed_at IS NOT NULL
+    SELECT 1 FROM public.gazette_admin a
+    JOIN auth.users u ON u.id = a.auth_user_id
+    JOIN public.profiles p ON p.id = a.profile_id
+    WHERE lower(u.email) = $1 AND u.email_confirmed_at IS NOT NULL AND p.role = 'admin'
   `, [email]);
   if (admin.rowCount) {
     const result = await requestAuth('recover', { method: 'POST', body: { email } });
-    if (!result.ok) console.error('Supabase password recovery failed:', result.status, result.code || '');
+    if (result.ok) console.info('Supabase accepted the admin password recovery request.');
+    else console.error('Supabase password recovery failed:', result.status, result.rejectedKey ? 'api_key_rejected' : result.code || 'no_error_code');
   }
   return res.status(204).end();
 }
 
+function startPasswordSetup(res, accessToken, maxAge) {
+  res.cookie(COOKIES.password, accessToken, { ...passwordCookie, maxAge: Math.min(maxAge, PASSWORD_SETUP_TTL) });
+  return res.status(204).end();
+}
+
 async function verifyEmail(req, res) {
-  const { tokenHash, type } = req.body ?? {};
+  const { tokenHash, accessToken, type } = req.body ?? {};
+  if (type === 'recovery' && accessToken && !tokenHash) {
+    return verifyRecoveryRedirect(res, accessToken);
+  }
   if (typeof tokenHash !== 'string' || !/^[a-zA-Z0-9_-]{16,256}$/.test(tokenHash) || !['invite', 'recovery'].includes(type)) {
     return res.status(400).json({ error: 'This email link is invalid. Ask for a new invitation or password reset.' });
   }
@@ -188,10 +210,37 @@ async function verifyEmail(req, res) {
   if (!result.ok) return providerError(res, result, 'This email link is invalid or expired. Request a new one.');
   const admin = await findAdmin(result.data.user, result.data.access_token);
   if (!admin) return res.status(403).json({ error: 'This email is not linked to the Gazette admin profile.' });
-  res.cookie(COOKIES.password, result.data.access_token, {
-    ...passwordCookie, maxAge: Math.min(Number(result.data.expires_in) * 1000, 10 * 60 * 1000),
-  });
-  return res.status(204).end();
+  return startPasswordSetup(res, result.data.access_token, Number(result.data.expires_in) * 1000);
+}
+
+async function verifyRecoveryRedirect(res, accessToken) {
+  const invalidLink = 'This password reset link is invalid or expired. Request a fresh link.';
+  if (typeof accessToken !== 'string' || accessToken.length > 3800 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(accessToken)) {
+    return res.status(400).json({ error: invalidLink });
+  }
+  const user = await requestAuth('user', { token: accessToken });
+  if (!user.ok) return providerError(res, user, invalidLink);
+  const admin = await findAdmin(user.data, accessToken);
+  if (!admin) return res.status(403).json({ error: 'This email is not linked to the Gazette admin profile.' });
+
+  // Supabase may label a dashboard recovery session as OTP. Require fresh
+  // email verification and a recovery request consumed before this session.
+  const claims = verifiedClaims(accessToken);
+  const method = claims?.amr?.[0];
+  const now = Date.now();
+  const verifiedAt = Number(method?.timestamp) * 1000;
+  const maxAge = Math.min(Number(claims?.exp) * 1000, verifiedAt + PASSWORD_SETUP_TTL) - now;
+  if (!['recovery', 'otp'].includes(method?.method) || !(maxAge > 0) || verifiedAt > now + 5000) {
+    return res.status(401).json({ error: invalidLink });
+  }
+  const recovery = await db.query(`
+    SELECT 1 FROM auth.sessions s
+    JOIN auth.users u ON u.id = s.user_id
+    WHERE s.id = $1 AND u.id = $2 AND s.created_at >= u.recovery_sent_at
+      AND nullif(u.recovery_token, '') IS NULL
+  `, [claims.session_id, user.data.id]);
+  if (!recovery.rowCount) return res.status(401).json({ error: invalidLink });
+  return startPasswordSetup(res, accessToken, maxAge);
 }
 
 async function setPassword(req, res) {

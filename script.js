@@ -211,6 +211,7 @@
       <form class="form-stack" id="admin-verify-form" method="post">
         <div class="form-error" id="auth-error" role="alert"></div>
         <button class="button button-lime" type="submit">Continue</button>
+        ${invite ? '' : '<button class="button button-outline" type="button" data-auth-mode="recover">Request a new reset link</button>'}
       </form>`, 'auth-modal');
   }
   function showAdminPasswordForm() {
@@ -221,6 +222,30 @@
         <div class="form-error" id="auth-error" role="alert"></div>
         <button class="button button-lime" type="submit">Save password</button>
       </form>`, 'auth-modal');
+  }
+  function openAdminEmailFlow(params) {
+    const isAccessPage = location.pathname === '/admin/access';
+    if (!isAccessPage && location.pathname !== '/') return;
+    const link = new URLSearchParams(location.hash.slice(1));
+    const type = link.get('type');
+    const tokenHash = link.get('token_hash');
+    const accessToken = link.get('access_token');
+    const isEmailLink = (type === 'recovery' && (tokenHash || accessToken))
+      || (isAccessPage && type === 'invite' && tokenHash);
+    const linkError = link.get('error_code') || params.get('error_code');
+    if (isEmailLink) {
+      adminEmailLink = tokenHash ? { tokenHash, type } : { accessToken, type };
+      history.replaceState({}, '', '/admin/access');
+      showAdminEmailLink();
+    } else if (linkError === 'otp_expired' || (isAccessPage && linkError)) {
+      history.replaceState({}, '', '/admin/access');
+      accountModal('recover');
+      document.getElementById('auth-error').textContent = 'This email link is invalid or has expired. Request a fresh link.';
+    } else if (isAccessPage && params.get('step') === 'password') {
+      showAdminPasswordForm();
+    } else if (isAccessPage) {
+      accountModal();
+    }
   }
   function showProfileModal() {
     showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">${escape(state.user.displayName || state.user.username)}</h2><p class="modal-copy">@${escape(state.user.username)} · ${escape(state.user.role || 'member')}</p><div class="profile-menu"><button class="button button-outline" data-my-stories>My stories</button><button class="button button-outline" data-my-saved>Saved stories</button><button class="button button-outline" data-edit-profile>Edit profile</button><button class="button button-outline" data-logout>Sign out</button></div>`, 'profile-modal');
@@ -458,21 +483,7 @@
   ensureArticleNavigation();
   readArticle();
   updateAccountButton();
-  const onAdminAccessPage = location.pathname === '/admin/access';
-  if (onAdminAccessPage) {
-    const link = new URLSearchParams(location.hash.slice(1));
-    const tokenHash = link.get('token_hash');
-    const type = link.get('type');
-    if (location.hash) history.replaceState({}, '', location.pathname + location.search);
-    if (tokenHash && ['invite', 'recovery'].includes(type)) {
-      adminEmailLink = { tokenHash, type };
-      showAdminEmailLink();
-    } else if (params.get('step') === 'password') {
-      showAdminPasswordForm();
-    } else {
-      accountModal();
-    }
-  }
+  openAdminEmailFlow(params);
   loadSession().then(() => { if (grid) loadArticles(); });
   loadTransfers();
 })();
