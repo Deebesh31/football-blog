@@ -93,13 +93,17 @@ function articleUrl(article) { return `/article/${encodeURIComponent(article.slu
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok', database: db.isConnected() ? 'connected' : 'disconnected' }));
 
-const adminEntry = [sameOrigin, authRateLimit, adminAuth.requireAuthConfig, requireDb];
-app.post('/api/login', ...adminEntry, asyncRoute(adminAuth.login));
-app.post('/api/admin/recover', ...adminEntry, asyncRoute(adminAuth.recover));
-app.post('/api/admin/verify', ...adminEntry, asyncRoute(adminAuth.verifyEmail));
-app.post('/api/admin/password', ...adminEntry, asyncRoute(adminAuth.setPassword));
+const authEntry = [sameOrigin, authRateLimit, adminAuth.requireAuthConfig, requireDb];
+const accountEmailLimit = rateLimit('account-email', 6, 15 * 60 * 1000);
+app.post('/api/register', ...authEntry, accountEmailLimit, asyncRoute(adminAuth.register));
+app.post('/api/account/confirm', ...authEntry, asyncRoute(adminAuth.confirmRegistration));
+app.post('/api/account/resend', ...authEntry, accountEmailLimit, asyncRoute(adminAuth.resendConfirmation));
+app.post('/api/login', ...authEntry, asyncRoute(adminAuth.login));
+app.post(['/api/account/recover', '/api/admin/recover'], ...authEntry, accountEmailLimit, asyncRoute(adminAuth.recover));
+app.post('/api/admin/verify', ...authEntry, asyncRoute(adminAuth.verifyEmail));
+app.post('/api/admin/password', ...authEntry, asyncRoute(adminAuth.setPassword));
 app.post('/api/logout', sameOrigin, adminAuth.requireAuthConfig, asyncRoute(adminAuth.logout));
-app.get('/api/me', auth, (req, res) => res.json({ user: publicUser(req.admin) }));
+app.get('/api/me', auth, (req, res) => res.json({ user: publicUser(req.account) }));
 app.put('/api/me', auth, sameOrigin, requireDb, asyncRoute(async (req, res) => {
   const displayName = req.body.displayName === undefined ? undefined : String(req.body.displayName).trim();
   if (displayName !== undefined && (displayName.length < 2 || displayName.length > 60)) return res.status(400).json({ error: 'Display name must be between 2 and 60 characters.' });
@@ -111,7 +115,7 @@ app.put('/api/me', auth, sameOrigin, requireDb, asyncRoute(async (req, res) => {
   if (!result.rows[0]) return res.status(401).json({ error: 'Account not found.' });
   res.json({ user: publicUser(result.rows[0]) });
 }));
-app.get('/api/my/articles', auth, requireDb, asyncRoute(async (req, res) => {
+app.get('/api/my/articles', auth, adminAuth.requireAdmin, requireDb, asyncRoute(async (req, res) => {
   const result = await db.query(`SELECT id, title, subtitle, excerpt, content, image_url AS "imageUrl", image_alt AS "imageAlt", status, slug, updated_at AS "updatedAt", category FROM public.articles WHERE author_id = $1 ORDER BY updated_at DESC LIMIT 50`, [req.authUserId]);
   res.json({ items: result.rows });
 }));
@@ -155,7 +159,7 @@ app.get('/api/articles/:id', requireDb, asyncRoute(async (req, res) => {
   const comments = await db.query(`SELECT id, author, body, created_at AS "createdAt", parent_id AS "parentId" FROM public.comments WHERE article_id = $1 AND status = 'visible' ORDER BY created_at ASC LIMIT 200`, [article.id]);
   res.json({ ...article, comments: comments.rows });
 }));
-app.post('/api/articles', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+app.post('/api/articles', auth, adminAuth.requireAdmin, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
   const title = String(req.body.title || '').trim();
   const content = String(req.body.content || '').trim();
   if (title.length < 8 || title.length > 140) return res.status(400).json({ error: 'Headlines must be between 8 and 140 characters.' });
@@ -175,7 +179,7 @@ app.post('/api/articles', auth, sameOrigin, communityRateLimit, requireDb, async
   [id, title, String(req.body.subtitle || '').slice(0, 240), content, String(req.body.excerpt || content.slice(0, 220)).slice(0, 300), imageUrl, String(req.body.imageAlt || '').slice(0, 200), user.displayName || user.username, req.authUserId, now.toISOString(), String(req.body.category || 'Football').slice(0, 48), Array.isArray(req.body.tags) ? req.body.tags.slice(0, 8).map((tag) => String(tag).slice(0, 32)) : [], slug, status, now, status === 'published' ? now : null]);
   res.status(201).json({ article: result.rows[0] });
 }));
-app.put('/api/articles/:id', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+app.put('/api/articles/:id', auth, adminAuth.requireAdmin, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
   const existing = await db.query('SELECT id FROM public.articles WHERE id = $1 AND author_id = $2', [req.params.id, req.authUserId]);
   if (!existing.rowCount) return res.status(404).json({ error: 'Story not found.' });
   const title = req.body.title === undefined ? null : String(req.body.title).trim();
@@ -189,7 +193,7 @@ app.put('/api/articles/:id', auth, sameOrigin, communityRateLimit, requireDb, as
     [req.params.id, req.authUserId, title, req.body.subtitle === undefined ? null : String(req.body.subtitle).slice(0,240), content, req.body.excerpt === undefined ? null : String(req.body.excerpt).slice(0,300), imageUrl, req.body.imageAlt === undefined ? null : String(req.body.imageAlt).slice(0,200), req.body.category === undefined ? null : String(req.body.category).slice(0,48), status, title ? `${slugify(title)}-${crypto.randomUUID().slice(0,8)}` : null]);
   res.json({ article: result.rows[0] });
 }));
-app.delete('/api/articles/:id', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
+app.delete('/api/articles/:id', auth, adminAuth.requireAdmin, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
   const result = await db.query('DELETE FROM public.articles WHERE id = $1 AND author_id = $2', [req.params.id, req.authUserId]);
   if (!result.rowCount) return res.status(404).json({ error: 'Story not found.' });
   res.status(204).end();
@@ -268,7 +272,7 @@ app.get('/sitemap.xml', asyncRoute(async (req, res) => {
 app.get('/privacy', (req, res) => res.sendFile(path.join(__dirname, 'privacy.html')));
 app.get('/terms', (req, res) => res.sendFile(path.join(__dirname, 'terms.html')));
 app.get('/community-guidelines', (req, res) => res.sendFile(path.join(__dirname, 'community-guidelines.html')));
-app.get('/admin/access', (req, res) => {
+app.get(['/admin/access', '/account/confirm'], (req, res) => {
   res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
   res.sendFile(path.join(__dirname, 'index.html'));
 });
@@ -280,7 +284,7 @@ app.use((err, req, res, next) => {
 });
 
 async function start() {
-  if (!adminAuth.isConfigured()) console.warn('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY to enable admin sign-in.');
+  if (!adminAuth.isConfigured()) console.warn('Set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY to enable email sign-in.');
   if (!db.isConfigured()) console.warn('SUPABASE_DB_URL is missing. Run supabase/schema.sql and configure the database connection in .env.');
   else {
     try { await db.connect(); console.log('Supabase Postgres connected.'); }

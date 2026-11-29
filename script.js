@@ -13,6 +13,7 @@
   let searchTimer;
   let modalReturnFocus = null;
   let adminEmailLink;
+  let registrationToken;
 
   const escape = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   function articleContentHtml(content = '') {
@@ -46,11 +47,12 @@
   function updateAccountButton() {
     const button = document.getElementById('account-button');
     if (!button) return;
-    button.textContent = state.user ? (state.user.displayName || state.user.username) : 'Admin sign in';
-    button.setAttribute('aria-label', state.user ? `Account: ${state.user.displayName || state.user.username}` : 'Admin sign in');
-    document.querySelectorAll('[data-action="write"], [data-save], [data-article-like], [data-article-save], #comment-form').forEach((element) => {
-      element.hidden = !state.user;
-    });
+    button.textContent = state.user ? 'Account' : 'Sign in';
+    button.setAttribute('aria-label', state.user ? `Account: ${state.user.displayName || state.user.username}` : 'Sign in');
+    document.querySelectorAll('[data-action="write"]').forEach((element) => { element.hidden = state.user?.role !== 'admin'; });
+    document.querySelectorAll('[data-action="register"], [data-comment-sign-in]').forEach((element) => { element.hidden = Boolean(state.user); });
+    const commentForm = document.getElementById('comment-form');
+    if (commentForm) commentForm.hidden = !state.user;
   }
   async function loadSession() {
     try { const data = await api('/api/me'); state.user = data.user; }
@@ -61,7 +63,7 @@
     const title = escape(article.title || 'Untitled story');
     const slug = encodeURIComponent(article.slug || article._id);
     const cover = article.imageUrl ? `<img src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="${index < 2 ? 'eager' : 'lazy'}" decoding="async">` : '<span class="story-placeholder" aria-hidden="true"></span>';
-    return `<article class="story-card" style="--i:${index % 8}"><a class="story-cover" href="/article/${slug}" aria-label="Read: ${title}">${cover}<span class="story-label">${escape(article.category || 'Football')}</span></a><p class="story-meta">${escape(article.category || 'Football')} <b></b> ${escape(dateLabel(article.publishedAt || article.createdAt || article.timestamp))}</p><h3 class="story-title"><a href="/article/${slug}">${title}</a></h3>${article.excerpt ? `<p class="story-excerpt">${escape(article.excerpt)}</p>` : ''}<div class="story-byline"><span>By <span>${escape(article.author || 'Gazette contributor')}</span></span><div class="story-card-actions"><button class="mini-action" data-save="${escape(article._id)}" aria-label="Save ${title}"${state.user ? '' : ' hidden'}>♡ Save</button><span>${article.likeCount || 0} likes</span></div></div></article>`;
+    return `<article class="story-card" style="--i:${index % 8}"><a class="story-cover" href="/article/${slug}" aria-label="Read: ${title}">${cover}<span class="story-label">${escape(article.category || 'Football')}</span></a><p class="story-meta">${escape(article.category || 'Football')} <b></b> ${escape(dateLabel(article.publishedAt || article.createdAt || article.timestamp))}</p><h3 class="story-title"><a href="/article/${slug}">${title}</a></h3>${article.excerpt ? `<p class="story-excerpt">${escape(article.excerpt)}</p>` : ''}<div class="story-byline"><span>By <span>${escape(article.author || 'Gazette contributor')}</span></span><div class="story-card-actions"><button class="mini-action" data-save="${escape(article.id || article._id)}" aria-label="Save ${title}">♡ Save</button><span>${article.likeCount || 0} likes</span></div></div></article>`;
   }
   function showEmpty(message, description = 'There are no published stories matching this view yet.', actionText = 'Write a story', action = 'write') {
     const arrow = action === 'retry' ? '↻' : '↗';
@@ -191,23 +193,65 @@
     button.setAttribute('aria-label', 'Open menu');
     nav.hidden = true;
   }
-  function accountModal(mode = 'login') {
-    if (state.user && mode === 'login') return showProfileModal();
-    const recovery = mode === 'recover';
-    const title = recovery ? 'Reset your password' : 'Admin sign in';
-    const password = recovery ? '' : '<label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="128"></label>';
-    const alternate = recovery ? 'Back to sign in' : 'Forgot your password?';
-    showModal(`<p class="eyebrow">THE WRITING ROOM</p><h2 id="modal-heading">${title}</h2>
+  const accountModes = {
+    login: { title: 'Sign in', submit: 'Sign in' },
+    register: { title: 'Create your account', submit: 'Create account' },
+    recover: { title: 'Reset your password', submit: 'Send reset link' },
+    resend: { title: 'Resend confirmation', submit: 'Send confirmation link' },
+  };
+  function accountModal(mode = 'login', email = '', notice = '') {
+    if (state.user && mode === 'login' && !notice) return showProfileModal();
+    const { title, submit } = accountModes[mode];
+    const registering = mode === 'register';
+    const login = mode === 'login';
+    const displayName = registering ? '<label>Display name<input name="displayName" autocomplete="nickname" required minlength="2" maxlength="60"></label>' : '';
+    const password = registering || login ? `<label>Password<input name="password" type="password" autocomplete="${registering ? 'new-password' : 'current-password'}" ${registering ? 'minlength="12" aria-describedby="password-hint"' : ''} required maxlength="128"></label>` : '';
+    const hint = registering ? '<p class="modal-copy" id="password-hint">Use at least 12 characters. We’ll email you a confirmation link.</p>' : '';
+    showModal(`<p class="eyebrow">GOALPOST GAZETTE</p><h2 id="modal-heading">${title}</h2>
+      ${notice ? `<p class="modal-copy" role="status">${escape(notice)}</p>` : ''}
       <form class="form-stack" id="auth-form" method="post" data-mode="${mode}">
-        <label>Email address<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
-        ${password}<div class="form-error" id="auth-error" role="alert"></div>
-        <button class="button button-lime" type="submit">${recovery ? 'Send reset link' : 'Sign in'}</button>
-        <button class="button button-outline" type="button" data-auth-mode="${recovery ? 'login' : 'recover'}">${alternate}</button>
+        ${displayName}<label>Email address<input name="email" type="email" autocomplete="username" value="${escape(email)}" required maxlength="254"></label>
+        ${password}${hint}<div class="form-error" id="auth-error" role="alert"></div>
+        <button class="button button-lime" type="submit">${submit}</button>
+        ${login ? '<button class="button button-outline" type="button" data-auth-mode="register">Create account</button><button type="button" data-auth-mode="recover">Forgot your password?</button><button type="button" data-auth-mode="resend">Resend confirmation email</button>' : '<button class="button button-outline" type="button" data-auth-mode="login">Back to sign in</button>'}
       </form>`, 'auth-modal');
+  }
+  function openRegistrationFlow(params) {
+    const confirmationPage = location.pathname === '/account/confirm';
+    if (!confirmationPage && location.pathname !== '/') return false;
+    const link = new URLSearchParams(location.hash.slice(1));
+    const type = link.get('type');
+    if (confirmationPage && link.get('token_hash') && ['signup', 'email'].includes(type)) {
+      registrationToken = link.get('token_hash');
+      history.replaceState({}, '', '/account/confirm');
+      showModal(`<h2 id="modal-heading">Confirm your email</h2>
+        <p class="modal-copy">Confirm your email to finish creating your Gazette account.</p>
+        <form class="form-stack" id="account-confirm-form" method="post">
+          <div class="form-error" id="auth-error" role="alert"></div>
+          <button class="button button-lime" type="submit">Confirm email</button>
+          <button class="button button-outline" type="button" data-auth-mode="resend">Request a new link</button>
+        </form>`, 'auth-modal');
+      return true;
+    }
+    if (['signup', 'email'].includes(type) && link.has('access_token')) {
+      history.replaceState({}, '', '/');
+      accountModal('login', '', 'Your email is confirmed. Sign in to use your account.');
+      return true;
+    }
+    if (confirmationPage) {
+      history.replaceState({}, '', '/');
+      accountModal('resend', '', 'Open the link from your confirmation email or request a new one.');
+      return true;
+    }
+    if (params.get('account') === 'register') {
+      accountModal('register');
+      return true;
+    }
+    return false;
   }
   function showAdminEmailLink() {
     const invite = adminEmailLink.type === 'invite';
-    showModal(`<h2 id="modal-heading">${invite ? 'Confirm your admin email' : 'Reset your admin password'}</h2>
+    showModal(`<h2 id="modal-heading">${invite ? 'Confirm your admin email' : 'Reset your password'}</h2>
       <form class="form-stack" id="admin-verify-form" method="post">
         <div class="form-error" id="auth-error" role="alert"></div>
         <button class="button button-lime" type="submit">Continue</button>
@@ -215,7 +259,7 @@
       </form>`, 'auth-modal');
   }
   function showAdminPasswordForm() {
-    showModal(`<h2 id="modal-heading">Set your admin password</h2>
+    showModal(`<h2 id="modal-heading">Set your password</h2>
       <form class="form-stack" id="admin-password-form" method="post">
         <label>New password<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
         <label>Confirm password<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
@@ -248,13 +292,14 @@
     }
   }
   function showProfileModal() {
-    showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">${escape(state.user.displayName || state.user.username)}</h2><p class="modal-copy">@${escape(state.user.username)} · ${escape(state.user.role || 'member')}</p><div class="profile-menu"><button class="button button-outline" data-my-stories>My stories</button><button class="button button-outline" data-my-saved>Saved stories</button><button class="button button-outline" data-edit-profile>Edit profile</button><button class="button button-outline" data-logout>Sign out</button></div>`, 'profile-modal');
+    showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">${escape(state.user.displayName || state.user.username)}</h2><div class="profile-menu">${state.user.role === 'admin' ? '<button class="button button-outline" data-my-stories>My stories</button>' : ''}<button class="button button-outline" data-my-saved>Saved stories</button><button class="button button-outline" data-edit-profile>Edit profile</button><button class="button button-outline" data-logout>Sign out</button></div>`, 'profile-modal');
   }
   function editProfileModal() {
     showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">Make it yours.</h2><form class="form-stack" id="profile-form"><label>Display name<input name="displayName" maxlength="60" minlength="2" value="${escape(state.user.displayName || state.user.username)}" required /></label><label>Favourite club<input name="favouriteClub" maxlength="60" value="${escape(state.user.favouriteClub || '')}" /></label><label>About you<textarea name="bio" maxlength="500" placeholder="A few words about your football life">${escape(state.user.bio || '')}</textarea></label><label>Avatar image URL<input name="avatarUrl" type="url" placeholder="HTTPS image URL" value="${escape(state.user.avatarUrl || '')}" /></label><div class="form-error" id="form-error" role="alert"></div><button class="button button-lime" type="submit">Save profile ↗</button></form>`, 'auth-modal');
   }
   function editorModal() {
     if (!state.user) return accountModal();
+    if (state.user.role !== 'admin') return showProfileModal();
     showModal(`<p class="eyebrow">THE WRITING ROOM</p><h2 id="modal-heading">Start with a feeling.</h2><p class="modal-copy">Save a draft to finish later, or publish your story to the front page.</p><form class="form-stack" id="editor-form"><label>Headline<input class="editor-title" name="title" maxlength="140" minlength="8" placeholder="Give your story a name" required /></label><label>Short introduction<input name="subtitle" maxlength="240" placeholder="What should readers know first?" /></label><label>Category<select name="category"><option>Analysis</option><option>Match review</option><option>Opinion</option><option>Transfers</option><option>Culture</option><option>Club stories</option><option>Football</option></select></label><label>Cover image URL (optional)<input name="imageUrl" type="url" placeholder="https://…" /></label><label>Your story<textarea class="editor-copy" name="content" minlength="50" maxlength="100000" placeholder="Start writing… Use a blank line between paragraphs." required></textarea></label><div class="editor-status" id="word-count">0 words · about 0 min read</div><div class="form-error" id="form-error" role="alert"></div><div class="editor-actions"><button class="button button-outline" type="submit" name="intent" value="draft">Save draft</button><button class="button button-lime" type="submit" name="intent" value="published">Publish story <span aria-hidden="true">↗</span></button></div></form>`, 'editor-modal');
   }
   async function myStoriesModal() {
@@ -321,7 +366,7 @@
     main.append(actions);
     const comments = document.createElement('section');
     comments.className = 'article-comments';
-    comments.innerHTML = '<h2>Join the conversation.</h2><div id="comments-list"></div><form id="comment-form" class="form-stack"><label for="comment-body">Add a comment</label><textarea id="comment-body" name="body" maxlength="2000" minlength="2" required placeholder="Keep it thoughtful. Keep it about the game."></textarea><button class="button button-lime" type="submit">Post comment ↗</button><div class="form-error" id="form-error" role="alert"></div></form>';
+    comments.innerHTML = '<h2>Join the conversation.</h2><div id="comments-list"></div><button class="button button-outline" data-action="account" data-comment-sign-in>Sign in to comment</button><form id="comment-form" class="form-stack" hidden><label for="comment-body">Add a comment</label><textarea id="comment-body" name="body" maxlength="2000" minlength="2" required placeholder="Keep it thoughtful. Keep it about the game."></textarea><button class="button button-lime" type="submit">Post comment ↗</button><div class="form-error" id="form-error" role="alert"></div></form>';
     main.append(comments);
     api(`/api/articles/${encodeURIComponent(state.articleId)}`).then((article) => {
       const target = document.getElementById('comments-list');
@@ -334,9 +379,9 @@
   document.addEventListener('click', async (event) => {
     const action = event.target.closest('[data-action]')?.dataset.action;
     const fromMobileMenu = Boolean(event.target.closest('#mobile-nav'));
-    if (action === 'write' || action === 'account') {
+    if (['write', 'account', 'register'].includes(action)) {
       if (fromMobileMenu) closeMobileMenu();
-      if (action === 'write') editorModal(); else accountModal();
+      if (action === 'write') editorModal(); else accountModal(action === 'register' ? 'register' : 'login');
       if (fromMobileMenu && overlayRoot.querySelector('[role="dialog"]')) modalReturnFocus = document.getElementById('menu-toggle');
     }
     if (action === 'retry') loadArticles();
@@ -353,7 +398,8 @@
       const open = button.getAttribute('aria-expanded') !== 'true'; button.setAttribute('aria-expanded', String(open)); button.setAttribute('aria-label', open ? 'Close menu' : 'Open menu'); nav.hidden = !open;
     }
     if (event.target.closest('[data-close]') || event.target.matches('[data-backdrop]')) closeModal();
-    const authMode = event.target.closest('[data-auth-mode]'); if (authMode) accountModal(authMode.dataset.authMode);
+    const authMode = event.target.closest('[data-auth-mode]');
+    if (authMode) accountModal(authMode.dataset.authMode, document.querySelector('#auth-form [name="email"]')?.value);
     if (event.target.closest('[data-logout]')) { try { await api('/api/logout', { method: 'POST' }); state.user = null; state.myArticles = []; updateAccountButton(); closeModal(); toast('You are signed out.'); } catch (error) { toast(error.message); } }
     if (event.target.closest('[data-my-stories]')) myStoriesModal();
     if (event.target.closest('[data-my-saved]')) mySavedModal();
@@ -391,7 +437,7 @@
     }
   });
   document.addEventListener('submit', async (event) => {
-    if (['auth-form', 'admin-verify-form', 'admin-password-form'].includes(event.target.id)) {
+    if (['auth-form', 'account-confirm-form', 'admin-verify-form', 'admin-password-form'].includes(event.target.id)) {
       event.preventDefault();
       const form = event.target;
       const fields = new FormData(form);
@@ -403,7 +449,12 @@
       try {
         const email = fields.get('email');
         const password = fields.get('password');
-        if (form.id === 'admin-verify-form') {
+        if (form.id === 'account-confirm-form') {
+          await post('/api/account/confirm', { tokenHash: registrationToken });
+          registrationToken = null;
+          history.replaceState({}, '', '/');
+          accountModal('login', '', 'Your email is confirmed. Sign in to use your account.');
+        } else if (form.id === 'admin-verify-form') {
           await post('/api/admin/verify', adminEmailLink);
           adminEmailLink = null;
           history.replaceState({}, '', '/admin/access?step=password');
@@ -417,10 +468,15 @@
           history.replaceState({}, '', '/');
           accountModal();
           toast('Password saved. Sign in with your email.');
+        } else if (form.dataset.mode === 'register') {
+          await post('/api/register', { displayName: fields.get('displayName'), email, password });
+          accountModal('login', email, 'Check your inbox for a confirmation link, then sign in.');
+        } else if (form.dataset.mode === 'resend') {
+          await post('/api/account/resend', { email });
+          accountModal('login', email, 'If this address still needs confirmation, a new link is on its way.');
         } else if (form.dataset.mode === 'recover') {
-          await post('/api/admin/recover', { email });
-          accountModal();
-          toast('If this email belongs to the admin account, a reset link will arrive shortly.');
+          await post('/api/account/recover', { email });
+          accountModal('login', email, 'If an account exists for this email, a reset link is on its way.');
         } else {
           const result = await post('/api/login', { email, password });
           state.user = result.user;
@@ -483,7 +539,7 @@
   ensureArticleNavigation();
   readArticle();
   updateAccountButton();
-  openAdminEmailFlow(params);
+  if (!openRegistrationFlow(params)) openAdminEmailFlow(params);
   loadSession().then(() => { if (grid) loadArticles(); });
   loadTransfers();
 })();
