@@ -41,6 +41,29 @@ create index if not exists articles_search_idx on public.articles using gin (
   to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(excerpt, '') || ' ' || coalesce(content, ''))
 );
 
+-- Provider transfer records are kept separate from member-authored articles.
+create table if not exists public.transfer_wire (
+  id text primary key,
+  player_id bigint,
+  player_name text not null,
+  from_team_id bigint,
+  from_team_name text not null default '',
+  to_team_id bigint,
+  to_team_name text not null,
+  transfer_date date not null,
+  transfer_type text not null default '',
+  transfer_fee text not null default '',
+  source text not null default 'API-Football' check (source = 'API-Football'),
+  updated_at timestamptz not null default now()
+);
+create index if not exists transfer_wire_date_idx on public.transfer_wire (transfer_date desc, updated_at desc);
+
+create table if not exists public.transfer_wire_sync (
+  id text primary key check (id = 'api-football'),
+  last_success_at timestamptz not null,
+  records_seen integer not null default 0 check (records_seen >= 0)
+);
+
 create table if not exists public.article_likes (
   article_id text not null references public.articles(id) on delete cascade,
   user_id text not null references public.profiles(id) on delete cascade,
@@ -110,8 +133,10 @@ create index if not exists notifications_user_idx on public.notifications (user_
 do $$
 declare table_name text;
 begin
-  foreach table_name in array array['profiles','articles','article_likes','bookmarks','comments','follows','reports','notifications'] loop
+  foreach table_name in array array['profiles','articles','transfer_wire','transfer_wire_sync','article_likes','bookmarks','comments','follows','reports','notifications'] loop
     execute format('alter table public.%I enable row level security', table_name);
     execute format('revoke all on table public.%I from anon, authenticated', table_name);
   end loop;
 end $$;
+
+grant select, insert, update, delete on table public.transfer_wire, public.transfer_wire_sync to service_role;

@@ -30,6 +30,12 @@ The importer copies records from the legacy MongoDB `users` and `posts` collecti
 
 The import does not reset either database and makes no automatic schema changes beyond the supplied SQL file. Re-running will skip existing destination rows rather than overwrite them.
 
+## Transfer Wire (optional)
+
+The homepage can show recent structured transfer records from API-Football in a separate Transfer Wire. These records are not copied into the community article feed. To enable it on an existing Supabase database, follow [`supabase/TRANSFER-WIRE-SETUP.md`](supabase/TRANSFER-WIRE-SETUP.md): apply the additive transfer migration, add the provider key and private sync token as Supabase Edge Function secrets, deploy `sync-transfers`, and schedule the daily Supabase Cron job. No provider key belongs in this repository's `.env` or browser code.
+
+The API-Football Transfers endpoint is updated several times a week; the provider recommends one call per day. Until the initial sync is configured and succeeds, the homepage displays a truthful waiting state instead of fabricated transfer items.
+
 ## App commands
 
 | Command | Purpose |
@@ -48,6 +54,6 @@ The app continues to use its existing username/password login. Supabase Auth is 
 
 ## Current scope and limitations
 
-Implemented: responsive editorial homepage and themes; searchable, paginated article feed; server-rendered article metadata; Express account sessions; article drafts and publishing; profile editing; likes, bookmarks, comments, and follows; Supabase/PostgreSQL persistence; an opt-in MongoDB importer; sitemap and robots routes.
+Implemented: responsive editorial homepage and themes; searchable, paginated article feed; server-rendered article metadata; Express account sessions; article drafts and publishing; profile editing; likes, bookmarks, comments, and follows; Supabase/PostgreSQL persistence; an opt-in MongoDB importer; optional API-Football Transfer Wire with a scheduled Supabase Edge Function; sitemap and robots routes.
 
 Not implemented: email verification and password recovery, persistent media uploads, rich-text editor and autosave, public profile page, full writer analytics dashboard, comment replies/edits, report/moderation/admin interface, and notification center. The privacy, terms, and community-guidelines pages are drafts requiring owner review. Images use HTTPS URLs; only publish media you have rights to use.

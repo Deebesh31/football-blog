@@ -2,6 +2,8 @@
 
 (() => {
   const grid = document.getElementById('story-grid');
+  const transferGrid = document.getElementById('transfer-wire-grid');
+  const transferStatus = document.getElementById('transfer-wire-status');
   const state = { page: 1, hasMore: false, loading: false, requestVersion: 0, query: '', category: '', user: null, articleId: window.location.pathname.startsWith('/article/') ? window.location.pathname.split('/').pop() : null };
   const overlayRoot = document.getElementById('overlay-root');
   const heroCopy = document.querySelector('.hero-copy');
@@ -45,6 +47,34 @@
   function showEmpty(message, description = 'There are no published stories matching this view yet.', actionText = 'Write a story', action = 'write') {
     const arrow = action === 'retry' ? '↻' : '↗';
     grid.innerHTML = `<div class="story-empty"><div><h3>${escape(message)}</h3><p>${escape(description)}</p></div><button class="button button-lime" data-action="${escape(action)}">${escape(actionText)} <span aria-hidden="true">${arrow}</span></button></div>`;
+  }
+  function transferCard(transfer, index) {
+    const player = escape(transfer.playerName || 'Player not listed');
+    const from = escape(transfer.fromTeamName || 'Club not listed');
+    const to = escape(transfer.toTeamName || 'Club not listed');
+    const date = dateLabel(transfer.transferDate);
+    const details = [transfer.transferType, transfer.transferFee]
+      .map((value) => String(value || '').trim())
+      .filter((value) => value && !/^n\/?a$/i.test(value))
+      .map(escape);
+    return `<article class="transfer-card"><div class="transfer-card-top"><span class="transfer-index">${String(index + 1).padStart(2, '0')}</span><time datetime="${escape(transfer.transferDate)}">${escape(date)}</time></div><h3>${player}</h3><p class="transfer-route"><span>${from}</span><b aria-hidden="true">→</b><span>${to}</span></p>${details.length ? `<p class="transfer-detail">${details.join(' <span aria-hidden="true">·</span> ')}</p>` : '<p class="transfer-detail">Transfer details not listed</p>'}</article>`;
+  }
+  async function loadTransfers() {
+    if (!transferGrid || !transferStatus) return;
+    try {
+      const data = await api('/api/transfers');
+      if (data.items?.length) {
+        transferGrid.innerHTML = data.items.map(transferCard).join('');
+        transferStatus.textContent = data.lastUpdated ? `Last data sync · ${dateLabel(data.lastUpdated)}` : 'Transfer data available';
+      } else {
+        transferGrid.innerHTML = '<p class="transfer-wire-empty">No recent player moves are listed yet. Check back after the next data sync.</p>';
+        transferStatus.textContent = data.lastUpdated ? `Last data sync · ${dateLabel(data.lastUpdated)}` : 'Waiting for the first scheduled data sync';
+      }
+    } catch {
+      transferGrid.innerHTML = '<p class="transfer-wire-empty">Transfer data is temporarily unavailable.</p>';
+      transferStatus.textContent = 'Transfer data is temporarily unavailable';
+      transferStatus.classList.add('transfer-wire-error');
+    }
   }
   function featureStory(article) {
     const copy = document.querySelector('.hero-copy'); const art = document.querySelector('.hero-art');
@@ -196,7 +226,7 @@
       nav.id = 'mobile-nav';
       nav.setAttribute('aria-label', 'Mobile navigation');
       nav.hidden = true;
-      nav.innerHTML = '<a href="/">Back to the front page</a><a href="/#latest">Latest stories</a><button data-action="write">Start writing ↗</button><button data-action="account">Sign in / account</button>';
+      nav.innerHTML = '<a href="/">Back to the front page</a><a href="/#latest">Latest stories</a><a href="/#transfers">Transfer Wire</a><button data-action="write">Start writing ↗</button><button data-action="account">Sign in / account</button>';
       header.append(nav);
     }
   }
@@ -319,5 +349,7 @@
   const sortFilter = document.getElementById('sort-filter'); if (sortFilter) sortFilter.value = params.get('sort') === 'popular' ? 'popular' : 'latest';
   window.addEventListener('scroll', () => document.getElementById('site-header')?.classList.toggle('scrolled', window.scrollY > 20), { passive: true });
   ensureArticleNavigation();
-  loadSession().then(() => { if (grid) loadArticles(); }); readArticle();
+  loadSession().then(() => { if (grid) loadArticles(); });
+  loadTransfers();
+  readArticle();
 })();

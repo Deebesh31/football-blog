@@ -27,6 +27,7 @@
           <a class="nav-link" href="/#latest">Latest</a>
           <a class="nav-link" href="/?category=Analysis#latest">Analysis</a>
           <a class="nav-link" href="/?category=Culture#latest">Culture</a>
+          <a class="nav-link" href="/#transfers">Transfers</a>
           <a class="nav-link" href="/#writers">Writers</a>
         </nav>
         <div class="header-actions">
@@ -38,7 +39,7 @@
         </div>
       </div>
       <div class="mobile-nav" id="mobile-nav" hidden>
-        <a href="/#main-content">Home</a><a href="/#latest">Latest stories</a><a href="/?category=Analysis#latest">Analysis</a><a href="/?category=Culture#latest">Football culture</a><a href="/#writers">Writers</a><button data-action="write">Start writing ↗</button><button data-action="account">Sign in / account</button>
+        <a href="/#main-content">Home</a><a href="/#latest">Latest stories</a><a href="/?category=Analysis#latest">Analysis</a><a href="/?category=Culture#latest">Football culture</a><a href="/#transfers">Transfer Wire</a><a href="/#writers">Writers</a><button data-action="write">Start writing ↗</button><button data-action="account">Sign in / account</button>
       </div>
     </header>
 
@@ -71,6 +72,23 @@
         <div class="story-status" id="story-status" role="status" aria-live="polite">Finding the latest stories…</div>
         <div class="story-grid" id="story-grid"></div>
         <div class="feed-footer"><span id="feed-count"></span><button class="button button-outline load-more" id="load-more" hidden>Load more stories <span aria-hidden="true">↓</span></button></div>
+      </section>
+
+      <section class="transfer-wire-section" id="transfers" aria-labelledby="transfers-title">
+        <div class="shell transfer-wire-shell">
+          <div class="transfer-wire-heading">
+            <div>
+              <p class="eyebrow">THE MARKET, IN MOTION</p>
+              <h2 id="transfers-title">The transfer<br /><em>wire.</em></h2>
+            </div>
+            <p class="transfer-wire-intro">Player moves from across the game, refreshed automatically and kept separate from our original reporting.</p>
+          </div>
+          <div class="transfer-wire-toolbar">
+            <span id="transfer-wire-status" role="status" aria-live="polite">Checking the latest transfer data…</span>
+            <a href="https://www.api-football.com/" target="_blank" rel="noopener noreferrer">DATA BY API-FOOTBALL <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="transfer-wire-grid" id="transfer-wire-grid" aria-live="polite"></div>
+        </div>
       </section>
 
       <section class="topics-section" aria-labelledby="topics-title"><div class="shell"><div class="topics-heading"><p class="eyebrow">PICK YOUR END OF THE GROUND</p><h2 id="topics-title">Follow the game<br />that <em>moves you.</em></h2></div><div class="topic-list"><a href="/?category=Analysis#latest"><span>01</span><strong>Analysis</strong><i>↗</i></a><a href="/?category=Match%20review#latest"><span>02</span><strong>Match reviews</strong><i>↗</i></a><a href="/?category=Transfers#latest"><span>03</span><strong>Transfers</strong><i>↗</i></a><a href="/?category=Culture#latest"><span>04</span><strong>Football culture</strong><i>↗</i></a><a href="/?category=Club%20stories#latest"><span>05</span><strong>Club stories</strong><i>↗</i></a></div></div></section>
