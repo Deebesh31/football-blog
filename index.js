@@ -146,7 +146,7 @@ app.put('/api/me', auth, sameOrigin, requireDb, asyncRoute(async (req, res) => {
   res.json({ user: publicUser(result.rows[0]) });
 }));
 app.get('/api/my/articles', auth, requireDb, asyncRoute(async (req, res) => {
-  const result = await db.query(`SELECT id, title, status, slug, updated_at AS "updatedAt", category FROM public.articles WHERE author_id = $1 ORDER BY updated_at DESC LIMIT 50`, [req.authUserId]);
+  const result = await db.query(`SELECT id, title, subtitle, excerpt, content, status, slug, updated_at AS "updatedAt", category FROM public.articles WHERE author_id = $1 ORDER BY updated_at DESC LIMIT 50`, [req.authUserId]);
   res.json({ items: result.rows });
 }));
 app.get('/api/my/saved', auth, requireDb, asyncRoute(async (req, res) => {
@@ -230,31 +230,31 @@ app.delete('/api/articles/:id', auth, sameOrigin, communityRateLimit, requireDb,
 }));
 
 app.post('/api/articles/:id/like', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
-  const article = await db.query(`SELECT id FROM public.articles WHERE id = $1 AND status = 'published'`, [req.params.id]);
-  if (!article.rowCount) return res.status(404).json({ error: 'Story not found.' });
-  const existing = await db.query('DELETE FROM public.article_likes WHERE article_id = $1 AND user_id = $2 RETURNING article_id', [req.params.id, req.authUserId]);
+  const article = await articleByIdOrSlug(req.params.id, `AND ${PUBLISHED}`);
+  if (!article) return res.status(404).json({ error: 'Story not found.' });
+  const existing = await db.query('DELETE FROM public.article_likes WHERE article_id = $1 AND user_id = $2 RETURNING article_id', [article.id, req.authUserId]);
   const liked = !existing.rowCount;
-  if (liked) await db.query('INSERT INTO public.article_likes (article_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.params.id, req.authUserId]);
-  const count = await db.query('SELECT count(*)::int AS count FROM public.article_likes WHERE article_id = $1', [req.params.id]);
+  if (liked) await db.query('INSERT INTO public.article_likes (article_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [article.id, req.authUserId]);
+  const count = await db.query('SELECT count(*)::int AS count FROM public.article_likes WHERE article_id = $1', [article.id]);
   res.json({ liked, count: count.rows[0].count });
 }));
 app.post('/api/articles/:id/bookmark', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
-  const article = await db.query(`SELECT id FROM public.articles WHERE id = $1 AND status = 'published'`, [req.params.id]);
-  if (!article.rowCount) return res.status(404).json({ error: 'Story not found.' });
-  const existing = await db.query('DELETE FROM public.bookmarks WHERE article_id = $1 AND user_id = $2 RETURNING article_id', [req.params.id, req.authUserId]);
+  const article = await articleByIdOrSlug(req.params.id, `AND ${PUBLISHED}`);
+  if (!article) return res.status(404).json({ error: 'Story not found.' });
+  const existing = await db.query('DELETE FROM public.bookmarks WHERE article_id = $1 AND user_id = $2 RETURNING article_id', [article.id, req.authUserId]);
   const saved = !existing.rowCount;
-  if (saved) await db.query('INSERT INTO public.bookmarks (article_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.params.id, req.authUserId]);
+  if (saved) await db.query('INSERT INTO public.bookmarks (article_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [article.id, req.authUserId]);
   res.json({ saved });
 }));
 app.post('/api/articles/:id/comments', auth, sameOrigin, communityRateLimit, requireDb, asyncRoute(async (req, res) => {
   const body = String(req.body.body || '').trim();
   if (body.length < 2 || body.length > 2000) return res.status(400).json({ error: 'Comments must be between 2 and 2,000 characters.' });
   const [article, user] = await Promise.all([
-    db.query(`SELECT id FROM public.articles WHERE id = $1 AND status = 'published'`, [req.params.id]),
+    articleByIdOrSlug(req.params.id, `AND ${PUBLISHED}`),
     db.query('SELECT username,display_name AS "displayName" FROM public.profiles WHERE id = $1', [req.authUserId]),
   ]);
-  if (!article.rowCount || !user.rowCount) return res.status(404).json({ error: 'Story not found.' });
-  const result = await db.query(`INSERT INTO public.comments (id,article_id,author_id,author,body) VALUES ($1,$2,$3,$4,$5) RETURNING id,author,body,created_at AS "createdAt"`, [crypto.randomUUID(), req.params.id, req.authUserId, user.rows[0].displayName || user.rows[0].username, body]);
+  if (!article || !user.rowCount) return res.status(404).json({ error: 'Story not found.' });
+  const result = await db.query(`INSERT INTO public.comments (id,article_id,author_id,author,body) VALUES ($1,$2,$3,$4,$5) RETURNING id,author,body,created_at AS "createdAt"`, [crypto.randomUUID(), article.id, req.authUserId, user.rows[0].displayName || user.rows[0].username, body]);
   res.status(201).json({ comment: result.rows[0] });
 }));
 

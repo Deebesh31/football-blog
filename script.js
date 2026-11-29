@@ -4,7 +4,7 @@
   const grid = document.getElementById('story-grid');
   const transferGrid = document.getElementById('transfer-wire-grid');
   const transferStatus = document.getElementById('transfer-wire-status');
-  const state = { page: 1, hasMore: false, loading: false, requestVersion: 0, query: '', category: '', user: null, articleId: window.location.pathname.startsWith('/article/') ? window.location.pathname.split('/').pop() : null };
+  const state = { page: 1, hasMore: false, loading: false, requestVersion: 0, query: '', category: '', user: null, myArticles: [], articleId: window.location.pathname.startsWith('/article/') ? window.location.pathname.split('/').pop() : null };
   const overlayRoot = document.getElementById('overlay-root');
   const heroCopy = document.querySelector('.hero-copy');
   const heroArt = document.querySelector('.hero-art');
@@ -190,10 +190,16 @@
     showModal(`<p class="eyebrow">YOUR WRITING ROOM</p><h2 id="modal-heading">Your stories.</h2><p class="modal-copy">Drafts are private until you publish. Published stories appear on the front page.</p><div id="my-stories-content">Loading your stories…</div><button class="button button-lime" data-action="write">Write a story ↗</button>`, 'profile-modal');
     try {
       const data = await api('/api/my/articles');
+      state.myArticles = data.items;
       const target = document.getElementById('my-stories-content');
       if (!data.items.length) target.innerHTML = '<p class="modal-copy">No stories yet. Your first idea can start here.</p>';
-      else target.innerHTML = `<ul class="my-story-list">${data.items.map((article) => `<li>${escape(article.title)} <span>${escape(article.status)}</span></li>`).join('')}</ul>`;
+      else target.innerHTML = `<ul class="my-story-list">${data.items.map((article) => `<li><span>${escape(article.title)}</span><span>${escape(article.status)}</span>${article.status === 'draft' ? `<button class="button button-outline" data-review-story="${escape(article.id)}">Review</button>` : ''}</li>`).join('')}</ul>`;
     } catch (error) { const target = document.getElementById('my-stories-content'); if (target) target.textContent = error.message; }
+  }
+  async function reviewStory(articleId) {
+    const article = state.myArticles.find((item) => item.id === articleId);
+    if (!article) return;
+    showModal(`<p class="eyebrow">DRAFT FOR YOUR APPROVAL · ${escape(article.category)}</p><h2 id="modal-heading">${escape(article.title)}</h2>${article.subtitle ? `<p class="modal-copy">${escape(article.subtitle)}</p>` : ''}<p class="modal-copy">${escape(article.excerpt || '')}</p><article class="draft-preview">${escape(article.content).split(/\n\s*\n/).map((paragraph) => `<p>${paragraph.replace(/\n/g, '<br>')}</p>`).join('')}</article><div class="form-error" id="form-error" role="alert"></div><div class="editor-actions"><button class="button button-outline" data-back-to-stories>Back to my stories</button><button class="button button-lime" data-approve-story="${escape(article.id)}">Approve & publish ↗</button></div>`, 'profile-modal');
   }
   async function mySavedModal() {
     closeModal();
@@ -279,6 +285,21 @@
     if (event.target.closest('[data-logout]')) { try { await api('/api/logout', { method: 'POST' }); state.user = null; updateAccountButton(); closeModal(); toast('You are signed out.'); } catch (error) { toast(error.message); } }
     if (event.target.closest('[data-my-stories]')) myStoriesModal();
     if (event.target.closest('[data-my-saved]')) mySavedModal();
+    if (event.target.closest('[data-review-story]')) reviewStory(event.target.closest('[data-review-story]').dataset.reviewStory);
+    if (event.target.closest('[data-back-to-stories]')) myStoriesModal();
+    if (event.target.closest('[data-approve-story]')) {
+      const button = event.target.closest('[data-approve-story]');
+      button.disabled = true;
+      try {
+        await api(`/api/articles/${encodeURIComponent(button.dataset.approveStory)}`, { method: 'PUT', body: JSON.stringify({ status: 'published' }) });
+        toast('Story approved and published.');
+        await myStoriesModal();
+      } catch (error) {
+        const message = document.getElementById('form-error');
+        if (message) message.textContent = error.message;
+        button.disabled = false;
+      }
+    }
     if (event.target.closest('[data-edit-profile]')) editProfileModal();
     if (event.target.closest('[data-save]')) {
       if (!state.user) return accountModal();
