@@ -80,12 +80,12 @@
     const title = escape(article.title || 'Untitled story');
     const slug = encodeURIComponent(article.slug || article._id);
     const cover = article.imageUrl ? `<img src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="${index < 2 ? 'eager' : 'lazy'}" decoding="async">` : '<span class="story-placeholder" aria-hidden="true"></span>';
-    return `<article class="story-card" style="--i:${index % 8}"><a class="story-cover" href="/article/${slug}" aria-label="Read: ${title}">${cover}<span class="story-label">${escape(article.category || 'Football')}</span></a><p class="story-meta">${escape(article.category || 'Football')} <b></b> ${escape(dateLabel(article.publishedAt || article.createdAt || article.timestamp))}</p><h3 class="story-title"><a href="/article/${slug}">${title}</a></h3>${article.excerpt ? `<p class="story-excerpt">${escape(article.excerpt)}</p>` : ''}<div class="story-byline"><span>By <span>${escape(article.author || 'Gazette contributor')}</span></span><div class="story-card-actions"><button class="mini-action" data-save="${escape(article.id || article._id)}" aria-label="Save ${title}">♡ Save</button><span>${article.likeCount || 0} likes</span></div></div></article>`;
+    return `<article class="story-card" style="--i:${index % 8}"><a class="story-cover" href="/article/${slug}" aria-label="Read: ${title}">${cover}<span class="story-label">${escape(article.category || 'Football')}</span></a><p class="story-meta">${escape(article.category || 'Football')} <b></b> ${escape(dateLabel(article.publishedAt || article.createdAt || article.timestamp))}</p><h3 class="story-title"><a href="/article/${slug}">${title}</a></h3>${article.excerpt ? `<p class="story-excerpt">${escape(article.excerpt)}</p>` : ''}<div class="story-byline"><span>By <span>${escape(article.author || 'Gazette contributor')}</span></span><div class="story-card-actions"><button class="mini-action" data-save="${escape(article.id || article._id)}" aria-label="Save ${title}"><span class="ui-icon ui-plus" aria-hidden="true"></span> Save</button><span>${article.likeCount || 0} likes</span></div></div></article>`;
   }
   function showEmpty(message, description = 'There are no published stories matching this view yet.', actionText = 'Write a story', action = 'write') {
-    const arrow = action === 'retry' ? '↻' : '↗';
+    const actionIcon = action === 'retry' ? 'ui-reload' : 'ui-arrow ui-arrow-ne';
     const button = action !== 'write' || state.user
-      ? `<button class="button button-lime" data-action="${escape(action)}">${escape(actionText)} <span aria-hidden="true">${arrow}</span></button>` : '';
+      ? `<button class="button button-lime" data-action="${escape(action)}">${escape(actionText)} <span class="ui-icon ${actionIcon}" aria-hidden="true"></span></button>` : '';
     grid.innerHTML = `<div class="story-empty"><div><h3>${escape(message)}</h3><p>${escape(description)}</p></div>${button}</div>`;
   }
   function transferCard(transfer, index) {
@@ -97,7 +97,7 @@
       .map((value) => String(value || '').trim())
       .filter((value) => value && !/^n\/?a$/i.test(value))
       .map(escape);
-    return `<article class="transfer-card"><div class="transfer-card-top"><span class="transfer-index">${String(index + 1).padStart(2, '0')}</span><time datetime="${escape(transfer.transferDate)}">${escape(date)}</time></div><h3>${player}</h3><p class="transfer-route"><span>${from}</span><b aria-hidden="true">→</b><span>${to}</span></p>${details.length ? `<p class="transfer-detail">${details.join(' <span aria-hidden="true">·</span> ')}</p>` : '<p class="transfer-detail">Transfer details not listed</p>'}</article>`;
+    return `<article class="transfer-card"><div class="transfer-card-top"><span class="transfer-index">${String(index + 1).padStart(2, '0')}</span><time datetime="${escape(transfer.transferDate)}">${escape(date)}</time></div><h3>${player}</h3><p class="transfer-route"><span>${from}</span><span class="ui-icon ui-arrow" aria-hidden="true"></span><span>${to}</span></p>${details.length ? `<p class="transfer-detail">${details.join(' <span aria-hidden="true">·</span> ')}</p>` : '<p class="transfer-detail">Transfer details not listed</p>'}</article>`;
   }
   async function loadTransfers() {
     if (!transferGrid || !transferStatus) return;
@@ -121,7 +121,7 @@
     if (!copy || !art) return;
     copy.classList.add('hero-copy-featured');
     const title = escape(article.title); const link = `/article/${encodeURIComponent(article.slug || article._id)}`;
-    copy.innerHTML = `<p class="hero-kicker"><span class="lime-rule"></span> THIS WEEK’S LEAD STORY</p><p class="eyebrow hero-feature-category">${escape(article.category || 'Football')}</p><h1 class="featured-title"><a href="${link}">${title}</a></h1><p class="hero-deck">${escape(article.excerpt || article.subtitle || '')}</p><a class="text-link" href="${link}">Read the story <span aria-hidden="true">↗</span></a><div class="hero-foot"><span class="issue-mark">BY ${escape(article.author || 'GAZETTE CONTRIBUTOR')}</span><span class="issue-line"></span><span class="issue-mark">${escape(dateLabel(article.publishedAt || article.createdAt))}</span></div>`;
+    copy.innerHTML = `<p class="hero-kicker"><span class="lime-rule"></span> THIS WEEK’S LEAD STORY</p><p class="eyebrow hero-feature-category">${escape(article.category || 'Football')}</p><h1 class="featured-title"><a href="${link}">${title}</a></h1><p class="hero-deck">${escape(article.excerpt || article.subtitle || '')}</p><a class="text-link" href="${link}">Read the story <span class="ui-icon ui-arrow ui-arrow-ne" aria-hidden="true"></span></a><div class="hero-foot"><span class="issue-mark">BY ${escape(article.author || 'GAZETTE CONTRIBUTOR')}</span><span class="issue-line"></span><span class="issue-mark">${escape(dateLabel(article.publishedAt || article.createdAt))}</span></div>`;
     if (article.imageUrl) {
       art.classList.add('hero-art-featured');
       art.innerHTML = `<img class="hero-feature-image" src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" fetchpriority="high" decoding="async"><div class="hero-feature-overlay"></div><div class="hero-art-caption"><span>${escape(article.category || 'FOOTBALL').toUpperCase()}</span><span>THE GAZETTE FRONT PAGE</span></div>`;
@@ -153,7 +153,7 @@
       grid.classList.remove('single-story');
       more.hidden = true;
       more.disabled = false;
-      more.innerHTML = 'Load more stories <span aria-hidden="true">↓</span>';
+      more.innerHTML = 'Load more stories <span class="ui-icon ui-arrow ui-arrow-down" aria-hidden="true"></span>';
     }
     else { more.disabled = true; more.textContent = 'Loading…'; }
     const params = new URLSearchParams({ page: String(requestedPage), limit: '9', sort: requestedSort });
@@ -177,7 +177,7 @@
       state.hasMore = data.hasMore;
       more.hidden = !state.hasMore;
       more.disabled = false;
-      more.innerHTML = 'Load more stories <span aria-hidden="true">↓</span>';
+      more.innerHTML = 'Load more stories <span class="ui-icon ui-arrow ui-arrow-down" aria-hidden="true"></span>';
       const count = document.getElementById('feed-count');
       count.textContent = data.total ? `${Math.min(requestedPage * data.limit, data.total)} OF ${data.total} STORIES` : '';
       if (!data.total && !requestedQuery && !requestedCategory) document.getElementById('feed-count').textContent = '';
@@ -192,7 +192,7 @@
   }
   function showModal(content, className = '') {
     if (!overlayRoot.querySelector('[role="dialog"]')) modalReturnFocus = document.activeElement;
-    overlayRoot.innerHTML = `<div class="modal-backdrop" data-backdrop><section class="modal ${className}" role="dialog" aria-modal="true" aria-labelledby="modal-heading">${content}<button class="modal-close" data-close aria-label="Close dialog">×</button></section></div>`;
+    overlayRoot.innerHTML = `<div class="modal-backdrop" data-backdrop><section class="modal ${className}" role="dialog" aria-modal="true" aria-labelledby="modal-heading">${content}<button class="modal-close" data-close aria-label="Close dialog"><span class="ui-icon ui-close" aria-hidden="true"></span></button></section></div>`;
     document.body.classList.add('modal-open');
     overlayRoot.querySelector('input,textarea,button:not([data-close])')?.focus();
   }
@@ -313,7 +313,7 @@
     showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">${escape(state.user.displayName || state.user.username)}</h2><div class="profile-menu"><button class="button button-outline" data-my-stories>My stories</button>${queue}<button class="button button-outline" data-my-saved>Saved stories</button><button class="button button-outline" data-edit-profile>Edit profile</button><button class="button button-outline" data-logout>Sign out</button></div>`, 'profile-modal');
   }
   function editProfileModal() {
-    showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">Make it yours.</h2><form class="form-stack" id="profile-form"><label>Display name<input name="displayName" maxlength="60" minlength="2" value="${escape(state.user.displayName || state.user.username)}" required /></label><label>Favourite club<input name="favouriteClub" maxlength="60" value="${escape(state.user.favouriteClub || '')}" /></label><label>About you<textarea name="bio" maxlength="500" placeholder="A few words about your football life">${escape(state.user.bio || '')}</textarea></label><label>Avatar image URL<input name="avatarUrl" type="url" placeholder="HTTPS image URL" value="${escape(state.user.avatarUrl || '')}" /></label><div class="form-error" id="form-error" role="alert"></div><button class="button button-lime" type="submit">Save profile ↗</button></form>`, 'auth-modal');
+    showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">Make it yours.</h2><form class="form-stack" id="profile-form"><label>Display name<input name="displayName" maxlength="60" minlength="2" value="${escape(state.user.displayName || state.user.username)}" required /></label><label>Favourite club<input name="favouriteClub" maxlength="60" value="${escape(state.user.favouriteClub || '')}" /></label><label>About you<textarea name="bio" maxlength="500" placeholder="A few words about your football life">${escape(state.user.bio || '')}</textarea></label><label>Avatar image URL<input name="avatarUrl" type="url" placeholder="HTTPS image URL" value="${escape(state.user.avatarUrl || '')}" /></label><div class="form-error" id="form-error" role="alert"></div><button class="button button-lime" type="submit">Save profile <span class="ui-icon ui-arrow ui-arrow-ne" aria-hidden="true"></span></button></form>`, 'auth-modal');
   }
   function editorModal(article = {}) {
     if (!state.user) return accountModal();
@@ -335,7 +335,7 @@
       </form>`, 'editor-modal');
   }
   async function myStoriesModal() {
-    showModal('<p class="eyebrow">YOUR WRITING ROOM</p><h2 id="modal-heading">My stories</h2><div id="my-stories-content" aria-live="polite">Loading your stories…</div><button class="button button-lime" data-action="write">Write a story ↗</button>', 'profile-modal');
+    showModal('<p class="eyebrow">YOUR WRITING ROOM</p><h2 id="modal-heading">My stories</h2><div id="my-stories-content" aria-live="polite">Loading your stories…</div><button class="button button-lime" data-action="write">Write a story <span class="ui-icon ui-arrow ui-arrow-ne" aria-hidden="true"></span></button>', 'profile-modal');
     const target = document.getElementById('my-stories-content');
     try {
       const data = await api('/api/my/articles');
@@ -400,7 +400,7 @@
       nav.id = 'mobile-nav';
       nav.setAttribute('aria-label', 'Mobile navigation');
       nav.hidden = true;
-      nav.innerHTML = '<a href="/">Back to the front page</a><a href="/#latest">Latest stories</a><a href="/#transfers">Transfer Wire</a><button data-action="write">Start writing ↗</button><button data-action="account">Sign in / account</button>';
+      nav.innerHTML = '<a href="/">Back to the front page</a><a href="/#latest">Latest stories</a><a href="/#transfers">Transfer Wire</a><button data-action="write">Start writing <span class="ui-icon ui-arrow ui-arrow-ne" aria-hidden="true"></span></button><button data-action="account">Sign in / account</button>';
       header.append(nav);
     }
   }
@@ -413,17 +413,17 @@
     window.addEventListener('scroll', updateProgress, { passive: true }); window.addEventListener('resize', updateProgress); updateProgress();
     const actions = document.createElement('section');
     actions.className = 'article-actions';
-    actions.innerHTML = '<button class="button button-outline" data-article-like>♡ <span>Like</span></button><button class="button button-outline" data-article-save>＋ <span>Save story</span></button><button class="button button-outline" data-share>↗ <span>Share</span></button>';
+    actions.innerHTML = '<button class="button button-outline" data-article-like><span class="ui-icon ui-heart" aria-hidden="true"></span> <span>Like</span></button><button class="button button-outline" data-article-save><span class="ui-icon ui-plus" aria-hidden="true"></span> <span>Save story</span></button><button class="button button-outline" data-share><span class="ui-icon ui-arrow ui-arrow-ne" aria-hidden="true"></span> <span>Share</span></button>';
     main.append(actions);
     const comments = document.createElement('section');
     comments.className = 'article-comments';
-    comments.innerHTML = '<h2>Join the conversation.</h2><div id="comments-list"></div><button class="button button-outline" data-action="account" data-comment-sign-in>Sign in to comment</button><form id="comment-form" class="form-stack" hidden><label for="comment-body">Add a comment</label><textarea id="comment-body" name="body" maxlength="2000" minlength="2" required placeholder="Keep it thoughtful. Keep it about the game."></textarea><button class="button button-lime" type="submit">Post comment ↗</button><div class="form-error" id="form-error" role="alert"></div></form>';
+    comments.innerHTML = '<h2>Join the conversation.</h2><div id="comments-list"></div><button class="button button-outline" data-action="account" data-comment-sign-in>Sign in to comment</button><form id="comment-form" class="form-stack" hidden><label for="comment-body">Add a comment</label><textarea id="comment-body" name="body" maxlength="2000" minlength="2" required placeholder="Keep it thoughtful. Keep it about the game."></textarea><button class="button button-lime" type="submit">Post comment <span class="ui-icon ui-arrow ui-arrow-ne" aria-hidden="true"></span></button><div class="form-error" id="form-error" role="alert"></div></form>';
     main.append(comments);
     api(`/api/articles/${encodeURIComponent(state.articleId)}`).then((article) => {
       const target = document.getElementById('comments-list');
       target.innerHTML = article.comments?.length ? article.comments.map((comment) => `<article class="comment"><strong>${escape(comment.author)}</strong><time>${escape(dateLabel(comment.createdAt))}</time><p>${escape(comment.body)}</p></article>`).join('') : '<p class="modal-copy">No comments yet. Start a good conversation.</p>';
       const like = actions.querySelector('[data-article-like]');
-      like.innerHTML = `♡ <span>Like · ${article.likeCount || 0}</span>`;
+      like.innerHTML = `<span class="ui-icon ui-heart" aria-hidden="true"></span> <span>Like · ${article.likeCount || 0}</span>`;
     }).catch(() => {});
   }
 
@@ -469,7 +469,7 @@
     if (event.target.closest('[data-article-like],[data-article-save]')) {
       if (!state.user) return accountModal();
       const isLike = Boolean(event.target.closest('[data-article-like]'));
-      try { const data = await api(`/api/articles/${encodeURIComponent(state.articleId)}/${isLike ? 'like' : 'bookmark'}`, { method: 'POST', body: '{}' }); toast(isLike ? (data.liked ? 'You liked this story.' : 'Like removed.') : (data.saved ? 'Story saved.' : 'Removed from saved stories.')); if (isLike) event.target.closest('[data-article-like]').innerHTML = `♥ <span>Like · ${data.count}</span>`; }
+      try { const data = await api(`/api/articles/${encodeURIComponent(state.articleId)}/${isLike ? 'like' : 'bookmark'}`, { method: 'POST', body: '{}' }); toast(isLike ? (data.liked ? 'You liked this story.' : 'Like removed.') : (data.saved ? 'Story saved.' : 'Removed from saved stories.')); if (isLike) event.target.closest('[data-article-like]').innerHTML = `<span class="ui-icon ui-heart${data.liked ? ' ui-heart-filled' : ''}" aria-hidden="true"></span> <span>Like · ${data.count}</span>`; }
       catch (error) { toast(error.message); }
     }
     if (event.target.closest('[data-share]')) {
@@ -532,9 +532,15 @@
       return;
     }
     if (event.target.id === 'profile-form') {
-      event.preventDefault(); const form = event.target; const data = new FormData(form); const button = form.querySelector('[type="submit"]'); button.disabled = true; button.textContent = 'Saving…';
+      event.preventDefault();
+      const form = event.target;
+      const data = new FormData(form);
+      const button = form.querySelector('[type="submit"]');
+      const label = button.innerHTML;
+      button.disabled = true;
+      button.textContent = 'Saving…';
       try { const result = await api('/api/me', { method: 'PUT', body: JSON.stringify({ displayName: data.get('displayName'), bio: data.get('bio'), favouriteClub: data.get('favouriteClub'), avatarUrl: data.get('avatarUrl') }) }); state.user = result.user; updateAccountButton(); showProfileModal(); toast('Profile updated.'); }
-      catch (error) { form.querySelector('#form-error').textContent = error.message; button.disabled = false; button.textContent = 'Save profile ↗'; }
+      catch (error) { form.querySelector('#form-error').textContent = error.message; button.disabled = false; button.innerHTML = label; }
     }
     if (event.target.id === 'editor-form') {
       event.preventDefault();
