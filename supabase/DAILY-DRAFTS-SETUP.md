@@ -1,6 +1,6 @@
-# Daily football story drafts
+# Daily football publishing
 
-This job creates at most one football-news article draft per UTC day. It uses the OpenAI Responses API with the built-in `web_search` tool to find and cross-check current football reporting and a matching cover image, then saves the original article and image as a private draft under the configured Goalpost Gazette account. Search citations and the image source are included as clickable references in the draft and published story. If search does not return usable citations or enough information, it skips that day. It never publishes automatically.
+This job publishes at most one football news article per UTC day. It uses OpenAI web search to find current reporting and requires valid citations from two different domains. The article includes a Wikimedia Commons photo with credit and license links, or a credited football illustration when no suitable photo is available. The job skips the day if it cannot produce a supported article.
 
 Set up the [invited admin account](ADMIN-AUTH-SETUP.md) first. The job uses that account's blog profile automatically, including after username changes.
 
@@ -18,7 +18,7 @@ npx supabase functions deploy daily-news-drafts
 
 In **Supabase Dashboard → Edge Functions → Secrets**, add:
 
-- `OPENAI_API_KEY` — your OpenAI API key. The daily draft uses the OpenAI API and is billed to that API account.
+- `OPENAI_API_KEY` — the OpenAI API key billed for daily article generation.
 - `OPENAI_MODEL` — optional; defaults to `gpt-6.2-sol`. Choose a model enabled for your API project that supports the Responses API, web search, image search, and structured outputs.
 - `DAILY_DRAFT_TOKEN` — a new random secret used only to authorize the scheduled function call. Generate one locally with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 
@@ -34,8 +34,6 @@ Enable `pg_cron`, `pg_net`, and Vault under **Database → Extensions** if neede
 
 Run [`daily-drafts-cron.sql`](daily-drafts-cron.sql) once in **SQL Editor**. The scheduled run is at 04:40 UTC every day (08:40 in Mauritius). Supabase Cron records the call history; Edge Function logs show generation errors or days skipped for thin source material.
 
-## 4. Review and publish
+## 4. Find the published article
 
-Sign in with the configured owner account, open **Account → My stories**, and choose **Review** on a draft. Read the draft and its source URLs, then choose **Approve & publish** to put it on the front page. Closing the review leaves it as a private draft.
-
-The daily slug is date-based so a retry will not create duplicate drafts for the same day. Web search results can be sparse, so the job deliberately skips a day when it cannot make a sufficiently supported article. Image results include a source link, but that link does not itself grant reuse rights; confirm an image is suitable to publish before approving the draft.
+Each successful run posts directly to the front page under the configured admin byline. The editor can also see the article in **Account → My stories**. Retries use the date in the article ID and slug to prevent duplicate posts.

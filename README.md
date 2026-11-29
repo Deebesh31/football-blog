@@ -28,7 +28,7 @@ The import does not reset either database and makes no automatic schema changes 
 
 The homepage can show recent structured transfer records from API-Football in a separate Transfer Wire. These records are not copied into the community article feed. To enable it on an existing Supabase database, follow [`supabase/TRANSFER-WIRE-SETUP.md`](supabase/TRANSFER-WIRE-SETUP.md): apply the additive transfer migration, add the provider key and private sync token as Supabase Edge Function secrets, deploy `sync-transfers`, and schedule the daily Supabase Cron job. No provider key belongs in this repository's `.env` or browser code.
 
-To prepare daily football-news article drafts for human review, follow [`supabase/DAILY-DRAFTS-SETUP.md`](supabase/DAILY-DRAFTS-SETUP.md). The scheduled job creates private drafts only; the account owner reviews and publishes them from **Account → My stories**.
+To publish a daily football news article with a credited cover, follow the [daily publishing setup](supabase/DAILY-DRAFTS-SETUP.md).
 
 The API-Football Transfers endpoint is updated several times a week; the provider recommends one call per day. Until the initial sync is configured and succeeds, the homepage displays a truthful waiting state instead of fabricated transfer items.
 
@@ -46,10 +46,10 @@ Set `NODE_ENV=production` behind a TLS-enabled host to enable secure session coo
 
 `public.profiles` holds account and profile data. `public.articles` contains stories. Likes, bookmarks, comments, follows, reports, and notifications are normalized into their own tables with foreign keys and uniqueness constraints. Public content is served through Express endpoints; direct browser database access is not part of this setup.
 
-The editor signs in with a verified email. The `public.gazette_admin` row links the Supabase Auth user to the publishing profile and selects the owner for new daily drafts. Legacy profiles remain available for existing bylines and content.
+The editor signs in with a verified email. The `public.gazette_admin` row links the Supabase Auth user to the publishing profile and selects the byline for daily articles. Legacy profiles remain available for existing bylines and content.
 
 ## Current scope and limitations
 
-Implemented features include the editorial homepage and themes, a searchable article feed, article metadata, admin email sign-in and recovery, remembered sessions, article drafts and publishing, an opt-in MongoDB importer, an optional Transfer Wire and daily drafts, and a sitemap and robots routes.
+Implemented features include the editorial homepage and themes, a searchable article feed, article metadata, admin email sign-in and recovery, remembered sessions, article drafts and publishing, an opt-in MongoDB importer, an optional Transfer Wire and daily publishing job, and a sitemap and robots routes.
 
-The writing room supports manual drafts and daily draft approval. Images use HTTPS URLs. The privacy, terms, and community guidelines pages are drafts for the owner to review.
+The writing room supports drafts for stories you write yourself. Images use HTTPS URLs. The privacy, terms, and community guidelines pages are drafts for the owner to review.

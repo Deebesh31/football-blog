@@ -13,7 +13,7 @@ select cron.schedule(
       'x-draft-token', (select decrypted_secret from vault.decrypted_secrets where name = 'daily_draft_token')
     ),
     body := '{}'::jsonb,
-    timeout_milliseconds := 60000
+    timeout_milliseconds := 140000
   ) as request_id;
   $job$
 );

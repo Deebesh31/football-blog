@@ -66,4 +66,4 @@ If Supabase's default reset template opens the homepage, the blog reads the reco
 
 For a missing email, check **Logs → Auth** in the Supabase project and your mail provider's delivery logs. Test signup with a mailbox outside the Supabase project team to verify the production SMTP setup.
 
-If the daily draft function is already deployed, redeploy it after adding the admin mapping. It now reads the mapped profile directly. New daily drafts appear under that profile.
+Set up [daily football publishing](DAILY-DRAFTS-SETUP.md) after adding the admin mapping. The job uses that profile as the byline for its daily article.
