@@ -84,8 +84,23 @@
   function storyCard(article, index) {
     const title = escape(article.title || 'Untitled story');
     const slug = encodeURIComponent(article.slug || article._id);
+    const likes = Number(article.likeCount) || 0;
     const cover = article.imageUrl ? `<img src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="${index < 2 ? 'eager' : 'lazy'}" decoding="async">` : '<span class="story-placeholder" aria-hidden="true"></span>';
-    return `<article class="story-card" style="--i:${index % 8}"><a class="story-cover" href="/article/${slug}" aria-label="Read: ${title}">${cover}<span class="story-label">${escape(article.category || 'Football')}</span></a><p class="story-meta">${escape(article.category || 'Football')} <b></b> ${escape(dateLabel(article.publishedAt || article.createdAt || article.timestamp))}</p><h3 class="story-title"><a href="/article/${slug}">${title}</a></h3>${article.excerpt ? `<p class="story-excerpt">${escape(article.excerpt)}</p>` : ''}<div class="story-byline"><span>By <span>${escape(article.author || 'Gazette contributor')}</span></span><div class="story-card-actions"><button class="mini-action" data-save="${escape(article.id || article._id)}" aria-label="Save ${title}"><span class="ui-icon ui-plus" aria-hidden="true"></span> Save</button><span>${article.likeCount || 0} likes</span></div></div></article>`;
+    return `<article class="story-card" style="--i:${index % 8}">
+      <a class="story-cover" href="/article/${slug}" aria-label="Read: ${title}">${cover}<span class="story-label">${escape(article.category || 'Football')}</span></a>
+      <p class="story-meta">${escape(article.category || 'Football')} <b></b> ${escape(dateLabel(article.publishedAt || article.createdAt || article.timestamp))}</p>
+      <h3 class="story-title"><a href="/article/${slug}">${title}</a></h3>
+      ${article.excerpt ? `<p class="story-excerpt">${escape(article.excerpt)}</p>` : ''}
+      <footer class="story-byline">
+        <span class="story-author">By ${escape(article.author || 'Gazette contributor')}</span>
+        <div class="story-card-actions">
+          <span class="story-likes"><span class="ui-icon ui-heart" aria-hidden="true"></span>${likes} ${likes === 1 ? 'like' : 'likes'}</span>
+          <button type="button" class="mini-action" data-save="${escape(article.id || article._id)}" aria-label="Save ${title}">
+            <span class="ui-icon ui-plus" aria-hidden="true"></span> Save
+          </button>
+        </div>
+      </footer>
+    </article>`;
   }
   function showEmpty(message, description = 'There are no published stories matching this view yet.', actionText = 'Write a story', action = 'write') {
     const actionIcon = action === 'retry' ? 'ui-reload' : 'ui-arrow ui-arrow-ne';
