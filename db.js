@@ -38,6 +38,22 @@ async function query(text, params) {
   return pool.query(text, params);
 }
 
+async function transaction(action) {
+  if (!pool) throw new Error('Supabase is not configured. Add SUPABASE_DB_URL to .env.');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await action(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function connect() {
   if (!pool) return false;
   const result = await pool.query("SELECT to_regclass('public.profiles') AS profiles, to_regclass('public.articles') AS articles");
@@ -50,4 +66,4 @@ function isConfigured() { return configured; }
 function isConnected() { return connected; }
 async function close() { if (pool) await pool.end(); }
 
-module.exports = { query, connect, close, isConfigured, isConnected };
+module.exports = { query, transaction, connect, close, isConfigured, isConnected };

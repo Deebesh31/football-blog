@@ -70,6 +70,11 @@
     document.querySelectorAll('[data-action="register"], [data-comment-sign-in]').forEach((element) => { element.hidden = Boolean(state.user); });
     const commentForm = document.getElementById('comment-form');
     if (commentForm) commentForm.hidden = !state.user;
+    const role = state.user?.role || '';
+    if ((document.documentElement.dataset.gazetteAccount || '') !== role) {
+      document.documentElement.dataset.gazetteAccount = role;
+      document.dispatchEvent(new Event('gazette:session'));
+    }
   }
   async function loadSession() {
     try { const data = await api('/api/me'); state.user = data.user; }
@@ -309,7 +314,7 @@
     }
   }
   function showProfileModal() {
-    const queue = state.user.role === 'admin' ? '<button class="button button-outline" data-review-queue>Review submissions</button>' : '';
+    const queue = state.user.role === 'admin' ? '<button class="button button-outline" data-review-queue>Review submissions</button><a class="button button-outline" href="/newsroom">Editorial Control Centre</a>' : '';
     showModal(`<p class="eyebrow">YOUR ACCOUNT</p><h2 id="modal-heading">${escape(state.user.displayName || state.user.username)}</h2><div class="profile-menu"><button class="button button-outline" data-my-stories>My stories</button>${queue}<button class="button button-outline" data-my-saved>Saved stories</button><button class="button button-outline" data-edit-profile>Edit profile</button><button class="button button-outline" data-logout>Sign out</button></div>`, 'profile-modal');
   }
   function editProfileModal() {
@@ -318,11 +323,12 @@
   function editorModal(article = {}) {
     if (!state.user) return accountModal();
     const isEditor = state.user.role === 'admin';
+    const requiresReview = !isEditor || article.sourceKind === 'ai' || Boolean(article.matchdayStage);
     const categories = ['Analysis', 'Match review', 'Opinion', 'Transfers', 'Culture', 'Club stories', 'Football'];
     if (article.category && !categories.includes(article.category)) categories.push(article.category);
     const options = categories.map(category => `<option${category === article.category ? ' selected' : ''}>${escape(category)}</option>`).join('');
     const words = article.content?.trim().split(/\s+/).filter(Boolean).length || 0;
-    showModal(`<p class="eyebrow">THE WRITING ROOM</p><h2 id="modal-heading">${article.id ? 'Edit your draft' : 'Write a story'}</h2><p class="modal-copy">${isEditor ? 'Save a draft or publish it to the front page.' : 'Save a private draft and submit it when it’s ready for the editor.'}</p>
+    showModal(`<p class="eyebrow">THE WRITING ROOM</p><h2 id="modal-heading">${article.id ? 'Edit your draft' : 'Write a story'}</h2><p class="modal-copy">${requiresReview ? 'Save a private draft and submit it when it’s ready for review.' : 'Save a draft or publish it to the front page.'}</p>
       <form class="form-stack" id="editor-form" data-article-id="${escape(article.id || '')}">
         <label>Headline<input class="editor-title" name="title" maxlength="140" minlength="8" value="${escape(article.title || '')}" required></label>
         <label>Short introduction<input name="subtitle" maxlength="240" value="${escape(article.subtitle || '')}"></label>
@@ -331,7 +337,7 @@
         <label>Your story<textarea class="editor-copy" name="content" minlength="50" maxlength="100000" required placeholder="Use a blank line between paragraphs.">${escape(article.content || '')}</textarea></label>
         <div class="editor-status" id="word-count">${words} words · about ${words ? Math.max(1, Math.ceil(words / 220)) : 0} min read</div>
         <div class="form-error" id="form-error" role="alert"></div>
-        <div class="editor-actions"><button class="button button-outline" type="submit" value="draft">Save draft</button><button class="button button-lime" type="submit" value="${isEditor ? 'published' : 'pending_review'}">${isEditor ? 'Publish story' : 'Submit for review'}</button></div>
+        <div class="editor-actions"><button class="button button-outline" type="submit" value="draft">Save draft</button><button class="button button-lime" type="submit" value="${requiresReview ? 'pending_review' : 'published'}">${requiresReview ? 'Submit for review' : 'Publish story'}</button></div>
       </form>`, 'editor-modal');
   }
   async function myStoriesModal() {
@@ -355,7 +361,7 @@
         target.innerHTML = '<p class="modal-copy">No stories are waiting for review.</p>';
         return;
       }
-      target.innerHTML = `<ul class="my-story-list">${items.map((article, index) => `<li><span>${escape(article.title)}</span><span>${escape(article.author)}</span><button class="button button-outline" data-submission-index="${index}">Review</button></li>`).join('')}</ul>`;
+      target.innerHTML = `<ul class="my-story-list">${items.map((article, index) => `<li><span>${escape(article.title)}</span><span>${article.sourceKind === 'ai' ? `AI-assisted · ${escape((article.editorialKind || '').replaceAll('_', ' '))}` : escape(article.author)}</span><button class="button button-outline" data-submission-index="${index}">Review</button></li>`).join('')}</ul>`;
       target.addEventListener('click', event => {
         const button = event.target.closest('[data-submission-index]');
         if (button) reviewSubmission(items[Number(button.dataset.submissionIndex)]);
@@ -363,8 +369,18 @@
     } catch (error) { target.textContent = error.message; }
   }
   function reviewSubmission(article) {
-    showModal(`<p class="eyebrow">${escape(article.category)}</p><h2 id="modal-heading">${escape(article.title)}</h2><p class="modal-copy">By ${escape(article.author)}</p>${article.subtitle ? `<p class="modal-copy">${escape(article.subtitle)}</p>` : ''}${article.imageUrl ? `<img class="draft-cover" src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="lazy">` : ''}<article class="draft-preview">${articleContentHtml(article.content)}</article>
-      <form id="review-decision-form" data-article-id="${escape(article.id)}" data-revision="${escape(article.revision)}">
+    const evidence = article.evidence?.facts;
+    const citations = article.evidence?.citations;
+    const evidencePanel = Array.isArray(evidence) ? `<details class="review-edit"><summary>Inspect match evidence</summary>
+      <ol>${evidence.map((fact) => `<li>${escape(fact)}</li>`).join('')}</ol>
+      ${Array.isArray(citations) ? `<p>Evidence by paragraph: ${citations.map((ids) => escape(ids.join(', '))).join(' · ')}</p>` : ''}</details>` : '';
+    showModal(`<p class="eyebrow">${escape(article.category)}${article.sourceKind === 'ai' ? ' · AI-assisted' : ''}</p><h2 id="modal-heading">${escape(article.title)}</h2><p class="modal-copy">By ${escape(article.author)}</p>${article.fixtureId ? `<p><a href="/matchday/fixture/${encodeURIComponent(article.fixtureId)}">Open linked fixture</a></p>` : ''}${article.subtitle ? `<p class="modal-copy">${escape(article.subtitle)}</p>` : ''}${article.imageUrl ? `<img class="draft-cover" src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="lazy">` : ''}<article class="draft-preview">${articleContentHtml(article.content)}</article>
+      ${evidencePanel}<form id="review-decision-form" data-article-id="${escape(article.id)}" data-revision="${escape(article.revision)}">
+        <details class="form-stack review-edit"><summary>Edit story text</summary>
+          <label>Headline<input name="title" minlength="8" maxlength="140" value="${escape(article.title)}"></label>
+          <label>Article<textarea class="editor-copy" name="content" minlength="50" maxlength="100000">${escape(article.content)}</textarea></label>
+          <button class="button button-outline" type="submit" value="edit">Save edits for review</button>
+        </details>
         <div class="form-error" id="form-error" role="alert"></div>
         <div class="editor-actions"><button class="button button-outline" type="button" data-review-queue>Back to submissions</button><button class="button button-outline" type="submit" value="return">Return to draft</button><button class="button button-lime" type="submit" value="publish">Approve &amp; publish</button></div>
       </form>`, 'editor-modal');
@@ -570,10 +586,11 @@
       const buttons = [...form.querySelectorAll('button')];
       buttons.forEach(button => { button.disabled = true; });
       try {
+        const edits = decision === 'edit' ? Object.fromEntries(new FormData(form)) : {};
         await api(`/api/admin/story-submissions/${encodeURIComponent(form.dataset.articleId)}/decision`, {
-          method: 'POST', body: JSON.stringify({ decision, revision: form.dataset.revision }),
+          method: 'POST', body: JSON.stringify({ decision, revision: form.dataset.revision, ...edits }),
         });
-        toast(decision === 'publish' ? 'Story approved and published.' : 'Story returned to the writer’s drafts.');
+        toast({ publish: 'Story approved and published.', return: 'Story returned to drafts.', edit: 'Edits saved for review.' }[decision]);
         if (decision === 'publish' && grid) loadArticles();
         if (form.isConnected) await reviewQueueModal();
       } catch (error) {

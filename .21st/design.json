@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "project": {
+    "name": "Goalpost Gazette",
+    "productType": "Independent football publication and community",
+    "stack": ["Express", "HTML", "CSS", "Browser JavaScript", "Supabase"]
+  },
+  "sources": {
+    "tokens": ["styles.css"],
+    "components": ["index.html", "matchday/page.html"],
+    "assets": ["public/favicon.ico"],
+    "instructions": ["MATCHDAY-IMPLEMENTATION.md"]
+  },
+  "design": {
+    "colorMode": "Dark and light",
+    "colors": { "background": "--bg", "text": "--ink", "accent": "--lime", "surface": "--surface" },
+    "typography": { "display": "Barlow Condensed", "interface": "DM Sans", "editorial": "Source Serif 4" },
+    "spacing": {},
+    "radius": {},
+    "shadows": {},
+    "motion": { "preference": "prefers-reduced-motion", "matchday": "Animate navigation and formation selection" },
+    "density": "Editorial layouts with compact match lists"
+  },
+  "components": {
+    "installed": [],
+    "preferredPrimitives": ["site-header", "wordmark", "button", "shell"],
+    "patterns": ["Editorial headlines", "Fixture rows grouped by competition", "Responsive tactical pitch"]
+  },
+  "constraints": {
+    "must": ["Use existing Gazette type, color and navigation tokens", "Label development scenarios", "Respect reduced motion"],
+    "avoid": ["Video assets and video backgrounds in this phase", "Motion implying invented match events"]
+  },
+  "decisions": [],
+  "evidence": [],
+  "generatedAt": "2026-12-03T06:45:54.616Z"
+}

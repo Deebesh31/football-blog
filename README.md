@@ -1,6 +1,12 @@
 # Goalpost Gazette
 
-Goalpost Gazette is an independent football blog. Express serves the frontend and API, Supabase hosts PostgreSQL, and Supabase Auth handles email sign-in for the invited editor.
+Goalpost Gazette is an independent football publication and community. Express serves the frontend and API, Supabase hosts PostgreSQL, and Supabase Auth handles email sign-in for the editor and readers.
+
+## Matchday and newsroom
+
+The Matchday Centre focuses on editorial coverage. Editors add fixture and result sources, publish team news, and link previews, match reports, and analysis. A designated big matchday has three separate roundups covering the slate before kickoff, midway, and after full-time. A reusable Higgsfield still covers the edition. Daily Stories keeps its own publishing slots.
+
+To preview fictional matches locally, set `MATCHDAY_MODE=demo` and open `/matchday`. Matchday uses editor-entered records and has no football data API dependency. For database-backed development and deployment, follow the [implementation and operating guide](MATCHDAY-IMPLEMENTATION.md).
 
 ## Supabase setup
 
@@ -28,7 +34,7 @@ The import does not reset either database and makes no automatic schema changes 
 
 The homepage can show recent structured transfer records from API-Football in a separate Transfer Wire. These records are not copied into the community article feed. To enable it on an existing Supabase database, follow [`supabase/TRANSFER-WIRE-SETUP.md`](supabase/TRANSFER-WIRE-SETUP.md): apply the additive transfer migration, add the provider key and private sync token as Supabase Edge Function secrets, deploy `sync-transfers`, and schedule the daily Supabase Cron job. No provider key belongs in this repository's `.env` or browser code.
 
-To publish a daily football news article with a credited cover, follow the [daily publishing setup](supabase/DAILY-DRAFTS-SETUP.md).
+To schedule up to three football news drafts a day for editorial approval, follow the [Daily Stories setup](supabase/DAILY-DRAFTS-SETUP.md).
 
 The API-Football Transfers endpoint is updated several times a week; the provider recommends one call per day. Until the initial sync is configured and succeeds, the homepage displays a truthful waiting state instead of fabricated transfer items.
 
@@ -39,6 +45,7 @@ The API-Football Transfers endpoint is updated several times a week; the provide
 | `npm start` | Start the local Express app on port 5500 (or `PORT`). |
 | `npm run check` | Check JavaScript syntax, including the import script. |
 | `npm run migrate:mongo` | Run the one-time MongoDB to Supabase import. |
+| `npm run draft:matchday` | Prepare one eligible match draft when authorized and enabled. |
 
 Set `NODE_ENV=production` behind a TLS-enabled host to enable secure session cookies. Configure `SUPABASE_DB_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `PORT`, and `NODE_ENV` in the host's server environment. Keep the database URL out of frontend code and public build variables.
 

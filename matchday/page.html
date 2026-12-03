@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111510">
+    {{metadata}}
+    <link rel="icon" href="/public/favicon.ico">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=DM+Sans:wght@500;600;700&family=Source+Serif+4:ital,wght@0,400;1,400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/public/matchday.css">
+    <script src="/script.js" defer></script>
+    <script src="/public/matchday.js" defer></script>
+    {{extras}}
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header" id="site-header">
+      <div class="header-inner">
+        <a class="wordmark" href="/" aria-label="Goalpost Gazette home"><span class="wordmark-mark">G<span>G</span></span><span class="wordmark-name">GOALPOST<br>GAZETTE</span></a>
+        <nav class="main-nav" aria-label="Main navigation">
+          <a class="nav-link" href="/">Home</a>
+          <a class="nav-link" href="/matchday">Matchday</a>
+          <a class="nav-link" href="/daily-stories">Daily Stories</a>
+          <a class="nav-link" href="/tactical-room">Tactical Room</a>
+          <a class="nav-link" href="/#transfers">Transfers</a>
+        </nav>
+        <div class="header-actions">
+          <button class="icon-button theme-toggle" id="theme-toggle" aria-label="Switch to light theme" title="Switch theme"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"></path></svg></button>
+          <button class="button button-lime header-write" data-action="write" hidden>Write a story</button>
+          <button class="button button-outline" id="account-button" data-action="account">Sign in</button>
+          <button class="menu-toggle" id="menu-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-nav"><span></span><span></span></button>
+        </div>
+      </div>
+      <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile navigation" hidden>
+        <a href="/">Home</a><a href="/matchday">Matchday</a><a href="/daily-stories">Daily Stories</a><a href="/tactical-room">Tactical Room</a><a href="/#transfers">Transfer Wire</a><button data-action="write" hidden>Write a story</button><button data-action="account">Sign in</button>
+      </nav>
+    </header>
+    <main class="shell sport-shell" id="main-content" data-sport-page="{{page}}">
+      <p class="sport-notice" id="sport-demo" hidden>Development fixtures · fictional clubs and events</p>
+      <section class="sport-intro" aria-labelledby="sport-title">
+        <p class="eyebrow" id="sport-kicker">{{kicker}}</p>
+        <h1 id="sport-title">{{heading}}</h1>
+        <p class="sport-deck" id="sport-deck">{{description}}</p>
+      </section>
+      <p class="sport-status" id="sport-status" role="status">Loading…</p>
+      <div id="sport-content"></div>
+    </main>
+    <footer class="site-footer sport-footer">
+      <div class="shell footer-top">
+        <a class="wordmark footer-wordmark" href="/"><span class="wordmark-mark">G<span>G</span></span><span class="wordmark-name">GOALPOST<br>GAZETTE</span></a>
+        <p>Independent football journalism.</p>
+        <div class="footer-links"><div><span>FOOTBALL</span><a href="/matchday">Matchday Centre</a><a href="/daily-stories">Daily Stories</a></div><div><span>COMMUNITY</span><a href="/#writers">Writers</a><a href="/community-guidelines">Guidelines</a></div><div><span>THE GAZETTE</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a></div></div>
+      </div>
+    </footer>
+    <div id="overlay-root"></div>
+  </body>
+</html>
