@@ -1207,6 +1207,18 @@ textarea:focus-visible {
   transition: border-color .2s ease, transform .2s ease;
 }
 
+.transfer-story-cover {
+  display: block;
+  margin-bottom: 1rem;
+}
+
+.transfer-story-cover img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
 .transfer-card-top {
   display: flex;
   justify-content: space-between;

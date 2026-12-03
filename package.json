@@ -5,8 +5,9 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "check": "node --check index.js && node --check admin-auth.js && node --check script.js && node --check db.js && node --check scripts/migrate-mongo-to-supabase.js && node --check scripts/prepare-match-editorial.js && node --check matchday/routes.js && node --check matchday/pages.js && node --check matchday/demo.js && node --check matchday/community.js && node --check matchday/admin.js && node --check matchday/roundups.js && node --check matchday/roundup-routes.js && node --check public/matchday.js && node --check public/newsroom.js",
+    "check": "node --check index.js && node --check admin-auth.js && node --check script.js && node --check db.js && node --check scripts/migrate-mongo-to-supabase.js && node --check scripts/prepare-match-editorial.js && node --check scripts/story-covers.js && node --check matchday/routes.js && node --check matchday/pages.js && node --check matchday/demo.js && node --check matchday/community.js && node --check matchday/admin.js && node --check matchday/roundups.js && node --check matchday/roundup-routes.js && node --check public/matchday.js && node --check public/newsroom.js",
     "draft:matchday": "node scripts/prepare-match-editorial.js",
+    "covers:stories": "node scripts/story-covers.js",
     "migrate:mongo": "node scripts/migrate-mongo-to-supabase.js"
   },
   "repository": {

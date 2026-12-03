@@ -93,16 +93,10 @@
       ? `<button class="button button-lime" data-action="${escape(action)}">${escape(actionText)} <span class="ui-icon ${actionIcon}" aria-hidden="true"></span></button>` : '';
     grid.innerHTML = `<div class="story-empty"><div><h3>${escape(message)}</h3><p>${escape(description)}</p></div>${button}</div>`;
   }
-  function transferCard(transfer, index) {
-    const player = escape(transfer.playerName || 'Player not listed');
-    const from = escape(transfer.fromTeamName || 'Club not listed');
-    const to = escape(transfer.toTeamName || 'Club not listed');
-    const date = dateLabel(transfer.transferDate);
-    const details = [transfer.transferType, transfer.transferFee]
-      .map((value) => String(value || '').trim())
-      .filter((value) => value && !/^n\/?a$/i.test(value))
-      .map(escape);
-    return `<article class="transfer-card"><div class="transfer-card-top"><span class="transfer-index">${String(index + 1).padStart(2, '0')}</span><time datetime="${escape(transfer.transferDate)}">${escape(date)}</time></div><h3>${player}</h3><p class="transfer-route"><span>${from}</span><span class="ui-icon ui-arrow" aria-hidden="true"></span><span>${to}</span></p>${details.length ? `<p class="transfer-detail">${details.join(' <span aria-hidden="true">·</span> ')}</p>` : '<p class="transfer-detail">Transfer details not listed</p>'}</article>`;
+  function transferCard(story) {
+    const url = '/article/' + encodeURIComponent(story.slug || story.id);
+    const cover = story.imageUrl ? `<a class="transfer-story-cover" href="${url}" aria-label="Read: ${escape(story.title)}"><img src="${escape(story.imageUrl)}" alt="${escape(story.imageAlt || story.title)}" loading="lazy" decoding="async"></a>` : '';
+    return `<article class="transfer-card">${cover}<div class="transfer-card-top"><time datetime="${escape(story.publishedAt)}">${escape(dateLabel(story.publishedAt))}</time></div><h3><a href="${url}">${escape(story.title)}</a></h3>${story.excerpt ? `<p class="transfer-detail">${escape(story.excerpt)}</p>` : ''}</article>`;
   }
   async function loadTransfers() {
     if (!transferGrid || !transferStatus) return;
@@ -110,14 +104,14 @@
       const data = await api('/api/transfers');
       if (data.items?.length) {
         transferGrid.innerHTML = data.items.map(transferCard).join('');
-        transferStatus.textContent = data.lastUpdated ? `Last data sync · ${dateLabel(data.lastUpdated)}` : 'Transfer data available';
+        transferStatus.textContent = `Latest story · ${dateLabel(data.lastUpdated)}`;
       } else {
-        transferGrid.innerHTML = '<p class="transfer-wire-empty">No recent player moves are listed yet. Check back after the next data sync.</p>';
-        transferStatus.textContent = data.lastUpdated ? `Last data sync · ${dateLabel(data.lastUpdated)}` : 'Waiting for the first scheduled data sync';
+        transferGrid.innerHTML = '<p class="transfer-wire-empty">New transfer reports appear here after editorial review.</p>';
+        transferStatus.textContent = '';
       }
     } catch {
-      transferGrid.innerHTML = '<p class="transfer-wire-empty">Transfer data is temporarily unavailable.</p>';
-      transferStatus.textContent = 'Transfer data is temporarily unavailable';
+      transferGrid.innerHTML = '<p class="transfer-wire-empty">Transfer stories are temporarily unavailable.</p>';
+      transferStatus.textContent = '';
       transferStatus.classList.add('transfer-wire-error');
     }
   }
@@ -374,8 +368,10 @@
     const evidencePanel = Array.isArray(evidence) ? `<details class="review-edit"><summary>Inspect match evidence</summary>
       <ol>${evidence.map((fact) => `<li>${escape(fact)}</li>`).join('')}</ol>
       ${Array.isArray(citations) ? `<p>Evidence by paragraph: ${citations.map((ids) => escape(ids.join(', '))).join(' · ')}</p>` : ''}</details>` : '';
+    const coverStatus = !article.imageUrl && article.coverState
+      ? `<p class="modal-copy">${article.coverState === 'failed' ? 'Higgsfield cover unavailable.' : 'Higgsfield cover pending.'}</p>` : '';
     showModal(`<p class="eyebrow">${escape(article.category)}${article.sourceKind === 'ai' ? ' · AI-assisted' : ''}</p><h2 id="modal-heading">${escape(article.title)}</h2><p class="modal-copy">By ${escape(article.author)}</p>${article.fixtureId ? `<p><a href="/matchday/fixture/${encodeURIComponent(article.fixtureId)}">Open linked fixture</a></p>` : ''}${article.subtitle ? `<p class="modal-copy">${escape(article.subtitle)}</p>` : ''}${article.imageUrl ? `<img class="draft-cover" src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="lazy">` : ''}<article class="draft-preview">${articleContentHtml(article.content)}</article>
-      ${evidencePanel}<form id="review-decision-form" data-article-id="${escape(article.id)}" data-revision="${escape(article.revision)}">
+      ${coverStatus}${evidencePanel}<form id="review-decision-form" data-article-id="${escape(article.id)}" data-revision="${escape(article.revision)}">
         <details class="form-stack review-edit"><summary>Edit story text</summary>
           <label>Headline<input name="title" minlength="8" maxlength="140" value="${escape(article.title)}"></label>
           <label>Article<textarea class="editor-copy" name="content" minlength="50" maxlength="100000">${escape(article.content)}</textarea></label>

@@ -40,7 +40,7 @@ Daily Stories is separate from Matchday. Its existing three slots can prepare up
 
 Optional AI-assisted match writing uses an editor's stored fixture and result evidence. `npm run draft:matchday` can prepare one private draft for an eligible featured fixture when the model, editor settings, and spending allowance are explicitly enabled. This is a writing aid. Editing fixtures and publishing manual previews and reports do not require it.
 
-The earlier Transfer Wire integration is separate, optional, and still uses its existing configuration. The editorial Matchday feature does not use it. During an authorized rollout, the Matchday migrations and frontend can ship without enabling any external match automation. Changes to an already deployed job need their own rollout authorization.
+Transfer Wire uses OpenAI web search and the existing review queue. Its reporting schedule is independent from Matchday and Daily Stories.
 
 ## Verification checklist
 

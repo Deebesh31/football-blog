@@ -1,5 +1,2 @@
-[functions.sync-transfers]
-verify_jwt = false
-
 [functions.daily-news-drafts]
 verify_jwt = false

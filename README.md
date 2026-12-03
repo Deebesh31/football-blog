@@ -30,13 +30,9 @@ The importer copies records from the legacy MongoDB `users` and `posts` collecti
 
 The import does not reset either database and makes no automatic schema changes beyond the supplied SQL file. Re-running will skip existing destination rows rather than overwrite them.
 
-## Transfer Wire (optional)
+## Daily Stories and Transfer Wire
 
-The homepage can show recent structured transfer records from API-Football in a separate Transfer Wire. These records are not copied into the community article feed. To enable it on an existing Supabase database, follow [`supabase/TRANSFER-WIRE-SETUP.md`](supabase/TRANSFER-WIRE-SETUP.md): apply the additive transfer migration, add the provider key and private sync token as Supabase Edge Function secrets, deploy `sync-transfers`, and schedule the daily Supabase Cron job. No provider key belongs in this repository's `.env` or browser code.
-
-To schedule up to three football news drafts a day for editorial approval, follow the [Daily Stories setup](supabase/DAILY-DRAFTS-SETUP.md).
-
-The API-Football Transfers endpoint is updated several times a week; the provider recommends one call per day. Until the initial sync is configured and succeeds, the homepage displays a truthful waiting state instead of fabricated transfer items.
+OpenAI web search supplies up to three Daily Stories drafts and a separate Transfer Wire draft each day. Editors review the reporting and approve publication. Both desks look for relevant, licensed archive photos and queue a Higgsfield illustration when there is no suitable unused photo. Follow the [Daily Stories setup](supabase/DAILY-DRAFTS-SETUP.md) and [Transfer Wire setup](supabase/TRANSFER-WIRE-SETUP.md).
 
 ## App commands
 

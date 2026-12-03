@@ -1,8 +1,8 @@
 # Daily Stories newsroom
 
-This job can prepare up to three football news drafts per day. It uses OpenAI web search to find current reporting and requires citations from two domains. Drafts have a credited Wikimedia Commons cover and enter the editorial review queue. A scheduled slot is skipped if the job cannot produce a supported, sufficiently distinct article.
+This job can prepare up to three football news drafts per day. It uses OpenAI web search and requires citations from two domains. It looks for a licensed Wikimedia Commons photograph of the main subject and checks for duplicate images across both desks. When no suitable photo is available, a Higgsfield illustration goes into the cover queue. A scheduled slot is skipped if the job cannot produce a supported, sufficiently distinct article.
 
-Set up the [invited admin account](ADMIN-AUTH-SETUP.md) and apply [the matchday and newsroom migrations](../MATCHDAY-IMPLEMENTATION.md) first. The database guard requires review for future AI drafts, including requests using the original automation ID format. During a production cutover, pause the legacy job before applying the newsroom migration to avoid billable generations from the old function.
+Set up the [invited admin account](ADMIN-AUTH-SETUP.md), apply [the matchday and newsroom migrations](../MATCHDAY-IMPLEMENTATION.md), then apply [`story-covers.sql`](story-covers.sql). The database requires editorial review for future AI drafts, including requests using the original automation ID format.
 
 ## 1. Deploy the Edge Function
 
@@ -37,3 +37,9 @@ After deploying the function, run [`daily-drafts-cron.sql`](daily-drafts-cron.sq
 ## 4. Review and publish a draft
 
 Open **Account → Review submissions** to inspect citations, edit a draft, return it for revision, or approve and publish it. Approved articles appear under the editor’s byline in Daily Stories and the homepage feed. Existing published stories retain their URLs. Slot reservations stay recorded even if a process stops after making a billable request, so a retry cannot charge the same slot twice.
+
+## 5. Process Higgsfield cover requests
+
+The cover worker runs on a trusted workstation with the Gazette database connection and the Higgsfield subscription connected in Codex. Run `npm run covers:stories -- list` for pending briefs and submitted job IDs. Quote one landscape still, check the subscription balance, and use `reserve <cover-id> <exact-credits>` before submitting the quoted job. Record the returned ID with `submitted <cover-id> <job-id>`. Verify the still, save it locally as JPEG, PNG or WebP (up to 3 MiB), then run `complete <cover-id> <file> "<alt text>"` to attach it. The site labels it as an AI-generated illustration.
+
+Pending reservations and confirmed charges count toward the 100-credit Gazette limit. The worker uses the active billing cycle if configured, or a rolling 31-day allowance. The account balance also includes any activity outside the Gazette. Resume submitted job IDs on later runs and keep uncertain submissions reserved. The command `failed <cover-id>` closes confirmed failures and keeps the historical reservation in the allowance.

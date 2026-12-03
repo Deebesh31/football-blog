@@ -36,7 +36,7 @@ app.use('/public', express.static(path.join(__dirname, 'public'), { maxAge: isPr
 
 const ARTICLE_FIELDS = `a.id, a.title, a.subtitle, a.content, a.excerpt, a.image_url AS "imageUrl", a.image_alt AS "imageAlt", a.author, a.author_id AS "authorId", a.timestamp, a.category, a.tags, a.slug, a.status, a.created_at AS "createdAt", a.updated_at AS "updatedAt", a.published_at AS "publishedAt",
   to_jsonb(a)->>'source_kind' AS "sourceKind", to_jsonb(a)->>'fixture_id' AS "fixtureId",
-  to_jsonb(a)->>'matchday_date' AS "matchdayDate",
+  to_jsonb(a)->>'matchday_date' AS "matchdayDate", (to_jsonb(a)->'cover_details') - 'brief' - 'key' AS "coverDetails",
   (SELECT count(*)::int FROM public.article_likes l WHERE l.article_id = a.id) AS "likeCount",
   (SELECT count(*)::int FROM public.comments c WHERE c.article_id = a.id AND c.status = 'visible') AS "commentCount"`;
 const PUBLISHED = "a.status = 'published'";
@@ -135,11 +135,14 @@ app.get('/api/my/articles', auth, requireDb, asyncRoute(async (req, res) => {
 }));
 app.get('/api/admin/story-submissions', auth, adminAuth.requireAdmin, requireDb, asyncRoute(async (req, res) => {
   const result = await db.query(`
-    SELECT id, title, subtitle, category, content, author, image_url AS "imageUrl", image_alt AS "imageAlt",
+    SELECT a.id, title, subtitle, category, content, author,
+      CASE WHEN image_url LIKE '/media/story-covers/%' THEN '/api/admin/newsroom/story-covers/' || c.id::text ELSE image_url END AS "imageUrl",
+      image_alt AS "imageAlt", c.state AS "coverState",
       to_jsonb(a)->>'source_kind' AS "sourceKind", to_jsonb(a)->>'editorial_kind' AS "editorialKind",
       to_jsonb(a)->>'fixture_id' AS "fixtureId", to_jsonb(a)->>'matchday_stage' AS "matchdayStage", to_jsonb(a)->'evidence' AS evidence,
       extract(epoch FROM updated_at)::text AS revision
-    FROM public.articles a WHERE status = 'pending_review' ORDER BY updated_at, id LIMIT 50
+    FROM public.articles a LEFT JOIN public.newsroom_story_covers c ON c.article_id=a.id
+    WHERE status = 'pending_review' ORDER BY updated_at, a.id LIMIT 50
   `);
   res.json({ items: result.rows });
 }));
@@ -179,17 +182,28 @@ app.get('/api/my/saved', auth, requireDb, asyncRoute(async (req, res) => {
 }));
 
 app.get('/api/transfers', requireDb, asyncRoute(async (req, res) => {
-  try {
-    const [items, sync] = await Promise.all([
-      db.query(`SELECT id, player_name AS "playerName", from_team_name AS "fromTeamName", to_team_name AS "toTeamName", transfer_date AS "transferDate", transfer_type AS "transferType", transfer_fee AS "transferFee" FROM public.transfer_wire WHERE transfer_date >= CURRENT_DATE - INTERVAL '180 days' ORDER BY transfer_date DESC, updated_at DESC LIMIT 12`),
-      db.query(`SELECT last_success_at AS "lastUpdated" FROM public.transfer_wire_sync WHERE id = 'api-football' LIMIT 1`),
-    ]);
-    res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=300');
-    res.json({ items: items.rows, lastUpdated: sync.rows[0]?.lastUpdated || null, source: 'API-Football' });
-  } catch (error) {
-    if (error.code === '42P01') return res.json({ items: [], lastUpdated: null, source: 'API-Football' });
-    throw error;
-  }
+  const items = await db.query(`SELECT id,title,slug,excerpt,image_url AS "imageUrl",image_alt AS "imageAlt",
+    published_at AS "publishedAt" FROM public.articles a WHERE ${PUBLISHED} AND to_jsonb(a)->>'editorial_kind'='transfer_story'
+    ORDER BY published_at DESC NULLS LAST, id DESC LIMIT 12`);
+  res.set('Cache-Control', 'public, max-age=60');
+  res.json({ items: items.rows, lastUpdated: items.rows[0]?.publishedAt || null, source: 'Goalpost Gazette' });
+}));
+
+const storyCoverPath = /^\/media\/story-covers\/[a-f0-9-]{36}$/;
+app.get('/media/story-covers/:id', requireDb, asyncRoute(async (req, res) => {
+  if (!storyCoverPath.test(req.path) || !validator.isUUID(req.params.id)) return res.sendStatus(404);
+  const result = await db.query(`SELECT c.image,c.mime FROM public.newsroom_story_covers c JOIN public.articles a ON a.id=c.article_id
+    WHERE c.id=$1 AND c.state='completed' AND a.image_url=$2 AND ${PUBLISHED}`, [req.params.id, req.path]);
+  const cover = result.rows[0];
+  if (!cover?.image) return res.sendStatus(404);
+  return res.set('Cache-Control', 'public, max-age=300').type(cover.mime).send(cover.image);
+}));
+app.get('/api/admin/newsroom/story-covers/:id', auth, adminAuth.requireAdmin, requireDb, asyncRoute(async (req, res) => {
+  if (!validator.isUUID(req.params.id)) return res.sendStatus(404);
+  const result = await db.query("SELECT image,mime FROM public.newsroom_story_covers WHERE id=$1 AND state='completed'", [req.params.id]);
+  const cover = result.rows[0];
+  if (!cover?.image) return res.sendStatus(404);
+  return res.set('Cache-Control', 'private, no-store').type(cover.mime).send(cover.image);
 }));
 
 app.get('/api/articles', requireDb, asyncRoute(async (req, res) => {
@@ -333,9 +347,14 @@ app.get('/article/:id', asyncRoute(async (req, res) => {
   const description = escapeHtml(article.excerpt || article.content.slice(0, 180));
   const cover = article.matchdayDate ? await roundupCoverForDate(db, article.matchdayDate) : null;
   const imageUrl = cover?.url || article.imageUrl;
-  const image = imageUrl === defaultRoundupCover.url || validator.isURL(imageUrl || '', { protocols: ['https'], require_protocol: true }) ? escapeHtml(imageUrl) : '';
+  const image = imageUrl === defaultRoundupCover.url || storyCoverPath.test(imageUrl || '') || validator.isURL(imageUrl || '', { protocols: ['https'], require_protocol: true }) ? escapeHtml(imageUrl) : '';
   const imageAlt = escapeHtml(cover?.alt || article.imageAlt || article.title);
-  const coverCredit = cover ? `<p class="article-byline">${cover.aiGenerated ? 'AI-generated illustration · ' : ''}${escapeHtml(cover.attribution)}</p>` : '';
+  const storyCredit = article.coverDetails;
+  const coverCredit = cover ? `<p class="article-byline">${cover.aiGenerated ? 'AI-generated illustration · ' : ''}${escapeHtml(cover.attribution)}</p>`
+    : storyCredit?.kind === 'higgsfield' ? '<p class="article-byline">AI-generated illustration · Higgsfield</p>'
+    : storyCredit?.kind === 'archive' && validator.isURL(storyCredit.sourceUrl, { protocols: ['https'], require_protocol: true })
+      && validator.isURL(storyCredit.licenseUrl, { protocols: ['https'], require_protocol: true })
+      ? `<p class="article-byline">Archive photo · <a href="${escapeHtml(storyCredit.sourceUrl)}">${escapeHtml(storyCredit.credit)}</a> · <a href="${escapeHtml(storyCredit.licenseUrl)}">${escapeHtml(storyCredit.license)}</a></p>` : '';
   const body = renderArticleContent(article.content);
   const readMinutes = Math.max(1, Math.ceil(String(article.content || '').trim().split(/\s+/).filter(Boolean).length / 220));
   const canonical = `${req.protocol}://${req.get('host')}${articleUrl(article)}`;
