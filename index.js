@@ -36,7 +36,9 @@ app.use('/public', express.static(path.join(__dirname, 'public'), { maxAge: isPr
 
 const ARTICLE_FIELDS = `a.id, a.title, a.subtitle, a.content, a.excerpt, a.image_url AS "imageUrl", a.image_alt AS "imageAlt", a.author, a.author_id AS "authorId", a.timestamp, a.category, a.tags, a.slug, a.status, a.created_at AS "createdAt", a.updated_at AS "updatedAt", a.published_at AS "publishedAt",
   to_jsonb(a)->>'source_kind' AS "sourceKind", to_jsonb(a)->>'fixture_id' AS "fixtureId",
-  to_jsonb(a)->>'matchday_date' AS "matchdayDate", (to_jsonb(a)->'cover_details') - 'brief' - 'key' AS "coverDetails",
+  to_jsonb(a)->>'matchday_date' AS "matchdayDate",
+  CASE WHEN jsonb_typeof(to_jsonb(a)->'cover_details') = 'object'
+    THEN (to_jsonb(a)->'cover_details') - ARRAY['brief', 'key'] END AS "coverDetails",
   (SELECT count(*)::int FROM public.article_likes l WHERE l.article_id = a.id) AS "likeCount",
   (SELECT count(*)::int FROM public.comments c WHERE c.article_id = a.id AND c.status = 'visible') AS "commentCount"`;
 const PUBLISHED = "a.status = 'published'";
