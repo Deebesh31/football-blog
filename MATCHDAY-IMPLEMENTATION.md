@@ -16,7 +16,7 @@ Set `MATCHDAY_MODE=demo` and run `npm start`. Open `http://localhost:5500/matchd
 
 1. Apply `supabase/schema.sql`, `supabase/admin-auth.sql`, and `supabase/story-review.sql` as needed. Then apply `supabase/matchday.sql`, `supabase/newsroom.sql`, `supabase/matchday-community.sql`, `supabase/media-library.sql`, and `supabase/matchday-roundups.sql`, in that order. Existing newsroom installations should reapply the updated `newsroom.sql` for version history on roundups.
 2. Configure the normal Gazette database connection and Supabase Auth. In the signed-in editor's account menu, open **Editorial Control Centre**.
-3. Under **Fixture desk**, add a fixture with the competition, kickoff, clubs, and a public source link. The list starts with Premier League and UEFA Champions League. Add other competitions under **Competition coverage**.
+3. Under **Fixture desk**, add a fixture with the competition, kickoff, clubs, and a public source link. The list starts with the Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, and UEFA Champions League. Add other competitions under **Competition coverage**.
 4. Publish source-linked team news and link a preview by story slug. A linked draft stays private until the existing review workflow publishes it.
 5. After full-time, open **Edit fixture or record result**, choose **Full-time result**, and enter both scores with a result source. Link the report or analysis. Corrections retain the fixture URL and appear on the next visit or page refresh.
 

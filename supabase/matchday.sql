@@ -101,9 +101,20 @@ drop trigger if exists matchday_record_status on public.matchday_fixtures;
 create trigger matchday_record_status before insert or update of status on public.matchday_fixtures
 for each row execute function public.matchday_record_status();
 
-insert into public.matchday_competitions (id,provider,provider_id,name,priority,season,enabled) values
-  ('gazette-1','gazette',1,'Premier League',20,2026,true),
-  ('gazette-2','gazette',2,'UEFA Champions League',10,2026,true)
+insert into public.matchday_competitions (id,provider,provider_id,name,priority,season,enabled)
+select 'gazette-' || seed.id,'gazette',seed.id,seed.name,seed.priority,2026,true
+from (values
+  (1,'Premier League',20),
+  (2,'UEFA Champions League',10),
+  (3,'LaLiga',18),
+  (4,'Serie A',16),
+  (5,'Bundesliga',15),
+  (6,'Ligue 1',14)
+) as seed(id,name,priority)
+where not exists (
+  select 1 from public.matchday_competitions c where c.provider='gazette'
+    and regexp_replace(lower(c.name),'[^a-z0-9]','','g') = regexp_replace(lower(seed.name),'[^a-z0-9]','','g')
+)
 on conflict do nothing;
 
 do $$
