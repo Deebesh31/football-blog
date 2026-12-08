@@ -20,6 +20,8 @@ Set `MATCHDAY_MODE=demo` and run `npm start`. Open `http://localhost:5500/matchd
 4. Publish source-linked team news and link a preview by story slug. A linked draft stays private until the existing review workflow publishes it.
 5. After full-time, open **Edit fixture or record result**, choose **Full-time result**, and enter both scores with a result source. Link the report or analysis. Corrections retain the fixture URL and appear on the next visit or page refresh.
 
+For a batch of confirmed results, run `npm run results:matchday -- list` to get the pending fixture identities. Verify the full-time scores against public result reports. Save a JSON array with the fixture's `id`, `competition`, `home`, `away`, and unchanged ISO UTC `kickoff` from the listing, plus integer `homeScore`, `awayScore`, and the HTTPS `source` for each result. Run `npm run results:matchday -- apply PATH_TO_JSON` to update the batch. The command checks the exact fixture identity, allows at least three hours after kickoff, and preserves any previous editorial updates.
+
 The database migration adds editorial IDs and source fields to the match tables. Previously stored data remains intact. Public match queries select Gazette-entered fixtures and supported editorial states. Community predictions lock at the entered kickoff, and discussion stays attached to the same match. Club and competition pages show results from the editorial calendar. Historical formations and statistics are displayed when the match record contains them, including in the local demonstration.
 
 ### Big matchdays
@@ -30,13 +32,11 @@ The database migration adds editorial IDs and source fields to the match tables.
 4. Enter final scores and optional verified result summaries with report links. Prepare the **full-time roundup** from the results.
 5. Review each draft in the existing queue. Each stage has one stable article URL and appears on the Matchday Centre once approved. Every stage requires sources for more than half of the fixtures on its slate. Postponed and cancelled fixtures are listed as schedule changes when sourced.
 
-**Higgsfield stills.** Use one still across all three stages. The editor can reuse a credited image from the library or queue a Higgsfield still brief with the edition. The library uses the existing subscription-assisted workflow. Confirm an estimate, reserve it against the billing cycle of at most 100 credits, and record the actual cost against the same request. The same imported image appears on the whole edition. Generation happens through the connected Higgsfield account, with zero separate developer API expenditure in this workflow. [Higgsfield app credits](https://higgsfield.ai/creator-hub/help-center/integrations/what-is-higgsfield-mcp)
-
-The bundled `public/matchday-higgsfield-cover.webp` is the default cover, including in the preview. It cost **0.75 Higgsfield subscription credits** on 3 December 2026. The migration records this one-time charge against the cycle containing that date, so a 100-credit cycle has 99.25 credits left before additional Gazette reservations. The Gazette’s reservations measure work recorded in this library. Other activity on the Higgsfield account is reflected in its account balance.
+**Roundup photos.** Add a licensed online photo to the Photo Library with its source, credit, and licence link. Choose it for the edition to use across all three stages. The newsroom can publish roundups without a cover.
 
 ## Optional editorial automation
 
-Daily Stories is separate from Matchday. Its existing three slots can prepare up to three private drafts using web search when authorized and enabled. The editor approves each story before it appears. Follow the [Daily Stories setup](supabase/DAILY-DRAFTS-SETUP.md).
+Daily Stories is separate from Matchday. Its three scheduled slots automatically publish verified reporting when enabled. Follow the [Daily Stories setup](supabase/DAILY-DRAFTS-SETUP.md).
 
 Optional AI-assisted match writing uses an editor's stored fixture and result evidence. `npm run draft:matchday` can prepare one private draft for an eligible featured fixture when the model, editor settings, and spending allowance are explicitly enabled. This is a writing aid. Editing fixtures and publishing manual previews and reports do not require it.
 

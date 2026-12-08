@@ -44,6 +44,10 @@ create table if not exists public.newsroom_subscription_charges (
   description text not null
 );
 
+alter table public.newsroom_media_assets
+  add column if not exists source_url text check (source_url like 'https://%'),
+  add column if not exists license_url text check (license_url like 'https://%');
+
 create or replace function public.newsroom_approve_media(request uuid, editor text)
 returns text language plpgsql set search_path = '' as $$
 declare

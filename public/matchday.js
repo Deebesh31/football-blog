@@ -94,7 +94,8 @@
     const asset = payload.cover;
     const cover = asset && (/^https:\/\//.test(asset.url || '') || asset.url === '/public/matchday-higgsfield-cover.webp')
       ? `<figure class="sport-roundup-cover"><img src="${escape(asset.url)}" alt="${escape(asset.alt)}" width="${asset.width || 1280}" height="${asset.height || 720}" loading="lazy">
-          <figcaption>${asset.aiGenerated ? 'AI-generated illustration · ' : ''}${escape(asset.attribution)}</figcaption></figure>` : '';
+          <figcaption>${asset.aiGenerated ? 'AI-generated illustration · ' : ''}${/^https:\/\//.test(asset.sourceUrl || '') ? `<a href="${escape(asset.sourceUrl)}">${escape(asset.attribution)}</a>` : escape(asset.attribution)}
+            ${/^https:\/\//.test(asset.licenseUrl || '') ? ` · <a href="${escape(asset.licenseUrl)}">${escape(asset.license)}</a>` : ''}</figcaption></figure>` : '';
     return `<section class="sport-roundups" aria-labelledby="sport-roundups-title">
       <h2 id="sport-roundups-title">Matchday roundups</h2>
       <div class="sport-roundup-layout">${cover}<ol class="sport-roundup-list">${payload.items.map((story) => `<li>

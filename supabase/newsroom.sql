@@ -100,11 +100,22 @@ create index if not exists newsroom_article_versions_lookup on public.newsroom_a
 
 create or replace function public.newsroom_article_review()
 returns trigger language plpgsql security definer set search_path = '' as $$
+declare scheduled_publication boolean := false;
 begin
   if tg_op = 'INSERT' and new.id ~ '^daily-football-draft-[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]{2})?$'
     and new.slug = new.id and new.tags @> array['Daily news']::text[] then
     new.source_kind = 'ai';
     new.editorial_kind = 'daily_story';
+    if new.id ~ '^daily-football-draft-[0-9]{4}-[0-9]{2}-[0-9]{2}-(04|09|14)$'
+      and new.published_at is not null and jsonb_typeof(new.evidence) = 'array'
+      and exists (select 1 from public.newsroom_automation where daily_enabled)
+      and exists (select 1 from public.gazette_admin where profile_id=new.author_id)
+      and exists (select 1 from public.newsroom_generation_attempts
+        where item_key=new.id and kind='daily_story' and state='running') then
+      select count(distinct lower(substring(source->>'url' from '^https://(?:www\.)?([^/:?#]+)'))) >= 2
+      into scheduled_publication
+      from jsonb_array_elements(new.evidence) as cited(source);
+    end if;
   end if;
   if tg_op = 'INSERT' and new.source_kind = 'community' and exists
     (select 1 from public.gazette_admin where profile_id = new.author_id) then
@@ -112,7 +123,7 @@ begin
   end if;
   if new.source_kind <> 'ai' and to_jsonb(new)->>'matchday_stage' is null then return new; end if;
   if new.source_kind = 'ai' and new.status = 'published'
-    and (tg_op = 'INSERT' or (old.status <> 'published' and
+    and not scheduled_publication and (tg_op = 'INSERT' or (old.status <> 'published' and
       (old.status <> 'pending_review' or new.reviewed_by is null))) then
     raise exception 'Submit this story to the editorial queue before publishing.' using errcode = '23514';
   end if;

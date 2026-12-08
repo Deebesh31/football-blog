@@ -4,7 +4,7 @@ Goalpost Gazette is an independent football publication and community. Express s
 
 ## Matchday and newsroom
 
-The Matchday Centre focuses on editorial coverage. Editors add fixture and result sources, publish team news, and link previews, match reports, and analysis. A designated big matchday has three separate roundups covering the slate before kickoff, midway, and after full-time. A reusable Higgsfield still covers the edition. Daily Stories keeps its own publishing slots.
+The Matchday Centre focuses on editorial coverage. Editors add fixture and result sources, publish team news, and link previews, match reports, and analysis. A designated big matchday has three separate roundups covering the slate before kickoff, midway, and after full-time. Editors can select a licensed photo for the edition. Daily Stories keeps its own publishing slots.
 
 To preview fictional matches locally, set `MATCHDAY_MODE=demo` and open `/matchday`. Matchday uses editor-entered records and has no football data API dependency. For database-backed development and deployment, follow the [implementation and operating guide](MATCHDAY-IMPLEMENTATION.md).
 
@@ -32,7 +32,7 @@ The import does not reset either database and makes no automatic schema changes 
 
 ## Daily Stories and Transfer Wire
 
-OpenAI web search supplies up to three Daily Stories drafts and a separate Transfer Wire draft each day. Editors review the reporting and approve publication. Both desks look for relevant, licensed archive photos and queue a Higgsfield illustration when there is no suitable unused photo. Follow the [Daily Stories setup](supabase/DAILY-DRAFTS-SETUP.md) and [Transfer Wire setup](supabase/TRANSFER-WIRE-SETUP.md).
+OpenAI web search powers up to three automatically published Daily Stories and one draft for the editor-reviewed Transfer Wire each day. Both desks look for relevant, licensed archive photos. Stories can run without a photo when there is no suitable match. Follow the [Daily Stories setup](supabase/DAILY-DRAFTS-SETUP.md) and [Transfer Wire setup](supabase/TRANSFER-WIRE-SETUP.md).
 
 ## App commands
 

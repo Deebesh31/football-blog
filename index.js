@@ -47,7 +47,7 @@ function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 }
 function renderArticleContent(content = '') {
-  const sourceSection = String(content).match(/\n\nSources for review:\n([\s\S]*)$/);
+  const sourceSection = String(content).match(/\n\nSources(?: for review)?:\n([\s\S]*)$/);
   const story = sourceSection ? String(content).slice(0, sourceSection.index) : String(content);
   const sources = new Map();
   for (const line of sourceSection?.[1].split('\n') || []) {
@@ -139,7 +139,7 @@ app.get('/api/admin/story-submissions', auth, adminAuth.requireAdmin, requireDb,
   const result = await db.query(`
     SELECT a.id, title, subtitle, category, content, author,
       CASE WHEN image_url LIKE '/media/story-covers/%' THEN '/api/admin/newsroom/story-covers/' || c.id::text ELSE image_url END AS "imageUrl",
-      image_alt AS "imageAlt", c.state AS "coverState",
+      image_alt AS "imageAlt",
       to_jsonb(a)->>'source_kind' AS "sourceKind", to_jsonb(a)->>'editorial_kind' AS "editorialKind",
       to_jsonb(a)->>'fixture_id' AS "fixtureId", to_jsonb(a)->>'matchday_stage' AS "matchdayStage", to_jsonb(a)->'evidence' AS evidence,
       extract(epoch FROM updated_at)::text AS revision
@@ -352,7 +352,9 @@ app.get('/article/:id', asyncRoute(async (req, res) => {
   const image = imageUrl === defaultRoundupCover.url || storyCoverPath.test(imageUrl || '') || validator.isURL(imageUrl || '', { protocols: ['https'], require_protocol: true }) ? escapeHtml(imageUrl) : '';
   const imageAlt = escapeHtml(cover?.alt || article.imageAlt || article.title);
   const storyCredit = article.coverDetails;
-  const coverCredit = cover ? `<p class="article-byline">${cover.aiGenerated ? 'AI-generated illustration · ' : ''}${escapeHtml(cover.attribution)}</p>`
+  const coverCredit = cover?.sourceUrl && cover?.licenseUrl
+    ? `<p class="article-byline">Archive photo · <a href="${escapeHtml(cover.sourceUrl)}">${escapeHtml(cover.attribution)}</a> · <a href="${escapeHtml(cover.licenseUrl)}">${escapeHtml(cover.license)}</a></p>`
+    : cover ? `<p class="article-byline">${cover.aiGenerated ? 'AI-generated illustration · ' : ''}${escapeHtml(cover.attribution)}</p>`
     : storyCredit?.kind === 'higgsfield' ? '<p class="article-byline">AI-generated illustration · Higgsfield</p>'
     : storyCredit?.kind === 'archive' && validator.isURL(storyCredit.sourceUrl, { protocols: ['https'], require_protocol: true })
       && validator.isURL(storyCredit.licenseUrl, { protocols: ['https'], require_protocol: true })

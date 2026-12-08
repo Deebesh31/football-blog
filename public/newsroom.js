@@ -125,50 +125,25 @@
             ${Date.parse(fixture.kickoffAt) <= Date.now() && !['cancelled','postponed','completed'].includes(fixture.status)
               ? midwayForm(fixture) : ''}</li>`).join('')}</ul></details>` : ''}
         <div class="sport-roundup-cover-setup">
-          <h3>Shared Matchday still</h3>
-          ${edition.asset ? `<p>${escape(edition.asset.title)}</p>` : edition.mediaRequestId
-            ? '<p>Higgsfield brief queued in the <a href="#newsroom-media">still-image library</a>.</p>'
-            : '<form data-newsroom="coverBrief">' + button('Queue Higgsfield still brief') + '</form>'}
+          <h3>Shared Matchday photo</h3>
+          ${edition.asset ? `<p>${escape(edition.asset.title)}</p>` : '<p><a href="#newsroom-media">Add a licensed photo</a> to choose a cover.</p>'}
           ${images.length ? `<form data-newsroom="matchdayCover" class="sport-community-form">
-            <label>Reuse a library still<select name="assetId" required><option value="">Choose a still image</option>
+            <label>Choose a library photo<select name="assetId" required><option value="">Choose a photo</option>
               ${images.map((image) => `<option value="${escape(image.id)}" ${edition.asset?.id === image.id ? 'selected' : ''}>${escape(image.title)}</option>`).join('')}
             </select></label>${button('Save shared cover')}</form>` : ''}
         </div>`;
     } catch (error) { if (version === roundupVersion && target.isConnected) target.textContent = error.message; }
   }
 
-  function mediaRequest(row) {
-    const estimate = row.estimate == null ? 'Cost pending' : `${row.estimate} estimated credits`;
-    const actions = row.status === 'pending'
-      ? `<form data-newsroom="mediaRequest" data-id="${row.id}" class="sport-community-form">
-          ${field('Credit estimate', 'estimate', `type="number" min="0" max="100" step=".01" value="${row.estimate ?? ''}"`)}
-          ${button('Save estimate', 'value="estimate"')}${button('Approve and reserve', 'value="approve"')}${button('Reject', 'value="reject"')}</form>`
-      : row.status === 'approved' ? `<form data-newsroom="mediaRequest" data-id="${row.id}" class="sport-community-form">
-          ${field('Actual credits', 'actual', `type="number" min="0" max="${row.estimate}" step=".01" required`)}
-          ${field('Hosted image URL', 'url', 'type="url" maxlength="1000"')}${field('Alt text', 'alt', 'maxlength="250"')}
-          ${field('Attribution', 'attribution', 'maxlength="300"')}${field('License', 'license', 'maxlength="300"')}
-          ${button('Import completed still', 'value="completed"')}${button('Record failed generation', 'value="failed"')}</form>` : '';
-    return `<li><strong>${escape(row.title)}</strong><p>${escape(row.status)} · ${estimate}${row.actual != null ? ` · ${row.actual} spent` : ''}${row.model ? ` · ${escape(row.model)}` : ''}</p>
-      <details><summary>Image brief</summary><p>${escape(row.prompt)}</p></details>${actions}</li>`;
-  }
-
   function mediaBlock(media) {
-    const budget = media.budget;
-    return `<section class="sport-admin-section" id="newsroom-media"><h2>Still-image library</h2>
-      <p>Recorded subscription usage. Generation takes place outside the Gazette.</p>
-      ${budget ? `<p>${budget.spent} spent · ${budget.reserved} reserved · ${Math.round((budget.limit - budget.spent - budget.reserved) * 100) / 100} available of ${budget.limit} credits</p>`
-        : `<form class="sport-community-form" data-newsroom="cycle">
-          ${field('Billing cycle start', 'startsOn', 'type="date" required')}
-          ${field('Next billing date', 'endsOn', 'type="date" required')}
-          ${field('Credit limit', 'limit', 'type="number" min="0" max="100" step=".01" value="100" required')}
-          ${button('Create billing cycle')}</form>`}
-      <details><summary>New still-image brief</summary><form class="sport-community-form" data-newsroom="mediaCreate">
-        ${field('Title', 'title', 'maxlength="160" required')}${field('Model', 'model', 'maxlength="120"')}
-        ${field('Estimated credits', 'estimate', 'type="number" min="0" max="100" step=".01"')}
-        <label>Still-image brief<textarea name="prompt" maxlength="4000" required></textarea></label>
-        ${button('Queue image brief')}</form></details>
-      <ul class="sport-admin-list">${media.requests.map(mediaRequest).join('')}</ul>
-      ${media.assets.length ? `<h3>Imported stills</h3><label>Search library<input id="media-asset-search" type="search"></label>
+    return `<section class="sport-admin-section" id="newsroom-media"><h2>Photo library</h2>
+      <details><summary>Add a licensed photo</summary><form class="sport-community-form" data-newsroom="mediaAsset">
+        ${field('Title', 'title', 'maxlength="160" required')}${field('Photo URL', 'url', 'type="url" maxlength="1000" required')}
+        ${field('Alt text', 'alt', 'maxlength="250" required')}${field('Photographer credit', 'attribution', 'maxlength="300" required')}
+        ${field('Photo source page', 'sourceUrl', 'type="url" maxlength="1000" required')}
+        ${field('Licence name', 'license', 'maxlength="150" required')}${field('Licence link', 'licenseUrl', 'type="url" maxlength="1000" required')}
+        ${button('Add photo')}</form></details>
+      ${media.assets.length ? `<label>Search library<input id="media-asset-search" type="search"></label>
         <ul class="sport-admin-list">${media.assets.map((asset) => `<li data-media-asset><a href="${escape(asset.url)}" rel="noopener noreferrer">${escape(asset.title)}</a>
           <p>${escape(asset.attribution)} · ${escape(asset.license)}${asset.aiGenerated ? ' · AI-generated illustration' : ''}</p>
           <button type="button" class="button button-outline" data-copy-asset="${escape(asset.url)}">Copy image URL</button></li>`).join('')}</ul>` : ''}
@@ -195,7 +170,7 @@
           <details><summary>Add competition</summary>${competitionForm()}</details></section>
         <section class="sport-admin-section"><h2>Editorial automation</h2>
           <form class="sport-community-form" data-newsroom="automation">
-            <label class="sport-check"><input name="dailyEnabled" type="checkbox" ${checked(automation.dailyEnabled)}> Generate Daily Stories drafts</label>
+            <label class="sport-check"><input name="dailyEnabled" type="checkbox" ${checked(automation.dailyEnabled)}> Publish Daily Stories automatically</label>
             <label class="sport-check"><input name="fixtureEnabled" type="checkbox" ${checked(automation.fixtureEnabled)}> Generate match drafts</label>
             ${field('Match drafts per UTC day', 'dailyLimit', `type="number" min="0" max="8" value="${automation.dailyLimit}" required`)}
             ${button('Save editorial automation')}</form>
@@ -268,7 +243,6 @@
       roundup: ['POST', `${datePath}/roundups/${id}`, {}],
       midway: ['PUT', `${datePath}/midway/${id}`, { ...data, homeScore: number('homeScore'), awayScore: number('awayScore'),
         observedAt: data.observedAt ? new Date(data.observedAt).toISOString() : null }],
-      coverBrief: ['POST', `${datePath}/cover-brief`, {}],
       matchdayCover: ['PUT', `${datePath}/cover`, data],
       linkCoverage: ['PUT', `${endpoint}/fixture/${id}/story`, data],
       teamNews: ['POST', `${endpoint}/team-news`, { ...data, fixtureId: form.dataset.id,
@@ -276,9 +250,7 @@
       withdrawNews: ['DELETE', `${endpoint}/team-news/${id}`],
       reopenStory: ['POST', `/api/admin/story-submissions/${id}/decision`, { decision: 'reopen', revision: form.dataset.revision }],
       hideComment: ['DELETE', `/api/admin/matchday/comments/${id}`],
-      cycle: ['POST', `${endpoint}/media/cycle`, { ...data, limit: number('limit') }],
-      mediaCreate: ['POST', `${endpoint}/media/requests`, { ...data, estimate: number('estimate') }],
-      mediaRequest: ['POST', `${endpoint}/media/requests/${id}`, { ...data, decision: submitter.value, actual: number('actual'), estimate: number('estimate') }],
+      mediaAsset: ['POST', `${endpoint}/media/assets`, data],
     };
     submitter.disabled = true;
     try {

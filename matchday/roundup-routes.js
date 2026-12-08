@@ -1,9 +1,8 @@
 'use strict';
 
-const { randomUUID } = require('node:crypto');
 const { buildRoundup, editionFixtures, sourceLink, stages, validDate } = require('./roundups');
 
-const assetFields = `id,title,url,alt,attribution,license,ai_generated AS "aiGenerated"`;
+const assetFields = `id,title,url,alt,attribution,license,source_url AS "sourceUrl",license_url AS "licenseUrl",ai_generated AS "aiGenerated"`;
 const defaultRoundupCover = Object.freeze({
   url: '/public/matchday-higgsfield-cover.webp',
   title: 'Floodlit football ground at dusk',
@@ -16,7 +15,7 @@ const defaultRoundupCover = Object.freeze({
 
 async function roundupCoverForDate(db, date) {
   const edition = await editionByDate(db, date);
-  return edition?.asset || defaultRoundupCover;
+  return edition?.asset || null;
 }
 
 async function editionByDate(db, date, lock = false) {
@@ -72,7 +71,7 @@ function registerRoundupDesk(app, { db, restricted, change, read }) {
     if (!validDate(date)) return res.status(400).json({ error: 'Choose a valid Matchday roundup date.' });
     const [edition, fixtures, stories, images] = await Promise.all([
       editionByDate(db, date), editionFixtures(db, date), publishedRoundups(db, date, true),
-      db.query('SELECT id,title,ai_generated AS "aiGenerated" FROM public.newsroom_media_assets ORDER BY created_at DESC LIMIT 50'),
+      db.query('SELECT id,title FROM public.newsroom_media_assets WHERE NOT ai_generated ORDER BY created_at DESC LIMIT 50'),
     ]);
     const coverage = Object.keys(stages).map((stage) => {
       const { ready, verified, total } = buildRoundup(date, stage, fixtures);
@@ -114,24 +113,6 @@ function registerRoundupDesk(app, { db, restricted, change, read }) {
     res.json({ ok: true });
   }));
 
-  app.post(`${path}/:date/cover-brief`, ...change, read(async (req, res) => {
-    const date = req.params.date;
-    if (!validDate(date)) return res.status(400).json({ error: 'Choose a valid Matchday roundup date.' });
-    const result = await db.transaction(async (client) => {
-      const edition = await editionByDate(client, date, true);
-      if (!edition) return { error: 'Create the big matchday first.', status: 404 };
-      if (edition.mediaRequestId || edition.asset) return { error: 'This matchday already has a cover or cover brief.', status: 409 };
-      const id = randomUUID();
-      const prompt = 'Editorial still illustration for Goalpost Gazette, an independent football publication. A floodlit football ground from the tunnel, with a neutral grass pitch and dark olive shadows. Realistic sports editorial photography style, wide landscape composition with room for a headline. No people, real stadium identifiers, club crests, sponsors, text, or depictions of a specific match. Reuse the same image for a preview, midway roundup and full-time roundup.';
-      await client.query(`INSERT INTO public.newsroom_media_requests (id,created_by,title,prompt)
-        VALUES ($1,$2,$3,$4)`, [id, req.authUserId, `Higgsfield Matchday still · ${date}`, prompt]);
-      await client.query('UPDATE public.matchday_editions SET media_request_id=$2 WHERE coverage_date=$1', [date, id]);
-      return { id };
-    });
-    if (result.error) return res.status(result.status).json({ error: result.error });
-    res.status(201).json({ id: result.id });
-  }));
-
   app.put(`${path}/:date/cover`, ...change, read(async (req, res) => {
     const date = req.params.date;
     const id = req.body.assetId;
@@ -139,7 +120,7 @@ function registerRoundupDesk(app, { db, restricted, change, read }) {
       return res.status(400).json({ error: 'Select a still from the media library.' });
     }
     const result = await db.query(`UPDATE public.matchday_editions SET cover_asset_id=$2 WHERE coverage_date=$1
-      AND EXISTS (SELECT 1 FROM public.newsroom_media_assets WHERE id=$2) RETURNING coverage_date`, [date, id]);
+      AND EXISTS (SELECT 1 FROM public.newsroom_media_assets WHERE id=$2 AND NOT ai_generated) RETURNING coverage_date`, [date, id]);
     if (!result.rowCount) return res.status(404).json({ error: 'Matchday or still image not found.' });
     res.json({ ok: true });
   }));
@@ -159,7 +140,7 @@ function registerRoundupDesk(app, { db, restricted, change, read }) {
       const { rows: [editor] } = await client.query(`SELECT coalesce(nullif(display_name,''),username) AS name
         FROM public.profiles WHERE id=$1`, [req.authUserId]);
       if (!editor) return { error: 'Confirm the editor profile first.', status: 403 };
-      const asset = edition.asset || defaultRoundupCover;
+      const asset = edition.asset;
       const id = `gazette-matchday-${date}-${stage}`;
       const write = await client.query(`INSERT INTO public.articles AS a
         (id,slug,title,excerpt,content,author,author_id,category,source_kind,editorial_kind,status,
@@ -170,7 +151,7 @@ function registerRoundupDesk(app, { db, restricted, change, read }) {
           image_url=excluded.image_url,image_alt=excluded.image_alt,status='pending_review',reviewed_by=null,updated_at=statement_timestamp()
         WHERE a.status IN ('draft','pending_review') AND a.reviewed_by IS NULL RETURNING id,slug,status`,
       [id, story.title, story.excerpt, story.content, editor.name, req.authUserId, date, stage, JSON.stringify(story.evidence),
-        asset.url, `${asset.aiGenerated ? 'AI-generated illustration. ' : ''}${asset.alt}`, new Date().toISOString()]);
+        asset?.url || '', asset ? `${asset.aiGenerated ? 'AI-generated illustration. ' : ''}${asset.alt}` : '', new Date().toISOString()]);
       if (!write.rowCount) return { error: 'A reviewed roundup already exists. Open it in the editorial queue to make a correction.', status: 409 };
       return { article: write.rows[0], verified: story.verified, total: story.total };
     });

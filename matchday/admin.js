@@ -5,11 +5,6 @@ const { registerRoundupDesk } = require('./roundup-routes');
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const clip = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
-const isCredit = (value) => typeof value === 'number' && Number.isFinite(value)
-  && value >= 0 && value <= 100 && Math.abs(value * 100 - Math.round(value * 100)) < 1e-8;
-const isDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
-  && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
-
 function safeHttpsUrl(value) {
   try {
     const url = new URL(value);
@@ -196,84 +191,28 @@ function registerNewsroom(app, { db, asyncRoute, auth, sameOrigin, communityRate
   }));
 
   app.get('/api/admin/newsroom/media', ...restricted, read(async (req, res) => {
-    const [budget, requests, assets] = await Promise.all([
-      db.query(`SELECT b.starts_on AS "startsOn",b.ends_on AS "endsOn",b.credit_limit::float AS "limit",
-        coalesce(sum(r.estimated_credits) FILTER (WHERE r.status='approved'),0)::float AS reserved,
-        (coalesce(sum(r.actual_credits),0)+coalesce((SELECT sum(ch.credits) FROM public.newsroom_subscription_charges ch
-          WHERE ch.charged_on>=b.starts_on AND ch.charged_on<b.ends_on),0))::float AS spent
-        FROM public.newsroom_media_cycles b LEFT JOIN public.newsroom_media_requests r ON r.cycle=b.starts_on
-        WHERE (now() AT TIME ZONE 'UTC')::date>=b.starts_on AND (now() AT TIME ZONE 'UTC')::date<b.ends_on
-        GROUP BY b.starts_on`),
-      db.query(`SELECT id,title,prompt,model,estimated_credits::float AS "estimate",actual_credits::float AS "actual",status
-        FROM public.newsroom_media_requests ORDER BY (status IN ('pending','approved')) DESC,created_at DESC LIMIT 30`),
-      db.query(`SELECT id,title,url,alt,attribution,license,ai_generated AS "aiGenerated"
-        FROM public.newsroom_media_assets ORDER BY created_at DESC LIMIT 30`),
-    ]);
-    res.json({ budget: budget.rows[0] || null, requests: requests.rows, assets: assets.rows });
+    const { rows: assets } = await db.query(`SELECT id,title,url,alt,attribution,license,ai_generated AS "aiGenerated"
+      FROM public.newsroom_media_assets ORDER BY created_at DESC LIMIT 30`);
+    res.json({ assets });
   }));
 
-  app.post('/api/admin/newsroom/media/cycle', ...change, read(async (req, res) => {
-    const { startsOn, endsOn, limit } = req.body;
-    if (!isDate(startsOn) || !isDate(endsOn) || startsOn >= endsOn || !isCredit(limit)) {
-      return res.status(400).json({ error: 'Enter valid billing cycle dates and a limit from 0 to 100 credits.' });
-    }
-    await db.query('INSERT INTO public.newsroom_media_cycles (starts_on,ends_on,credit_limit) VALUES ($1,$2,$3)', [startsOn, endsOn, limit]);
-    res.status(201).json({ ok: true });
-  }));
-
-  app.post('/api/admin/newsroom/media/requests', ...change, read(async (req, res) => {
+  app.post('/api/admin/newsroom/media/assets', ...change, read(async (req, res) => {
     const title = clip(req.body.title, 160);
-    const prompt = clip(req.body.prompt, 4000);
-    const model = clip(req.body.model, 120);
-    const estimate = req.body.estimate;
-    if (!title || !prompt || (estimate != null && !isCredit(estimate))) {
-      return res.status(400).json({ error: 'Add a title, still-image brief, and known cost in credits.' });
+    const image = safeHttpsUrl(clip(req.body.url, 1000));
+    const source = safeHttpsUrl(clip(req.body.sourceUrl, 1000));
+    const licenseUrl = safeHttpsUrl(clip(req.body.licenseUrl, 1000));
+    const alt = clip(req.body.alt, 250);
+    const attribution = clip(req.body.attribution, 300);
+    const license = clip(req.body.license, 150);
+    if (!title || !image || !/\.(?:avif|webp|png|jpe?g)$/i.test(image.pathname) || !source || !licenseUrl || !alt || !attribution || !license) {
+      return res.status(400).json({ error: 'Enter the photo URL, image description, photographer, source page and licence.' });
     }
-    await db.query(`INSERT INTO public.newsroom_media_requests (id,created_by,title,prompt,model,estimated_credits)
-      VALUES ($1,$2,$3,$4,$5,$6)`, [randomUUID(), req.authUserId, title, prompt, model || null, estimate ?? null]);
-    res.status(201).json({ ok: true });
-  }));
-
-  app.post('/api/admin/newsroom/media/requests/:id', ...change, read(async (req, res) => {
-    const { decision, actual } = req.body;
-    const id = req.params.id;
-    if (!uuid.test(id)) return res.sendStatus(404);
-    if (decision === 'approve') {
-      const { rows } = await db.query('SELECT public.newsroom_approve_media($1,$2) AS decision', [id, req.authUserId]);
-      if (rows[0].decision === 'approved') return res.json({ ok: true });
-      const reasons = { no_cycle: 'Set the subscription billing cycle first.', not_pending: 'This request is no longer pending.',
-        unknown_cost: 'Set an estimate before approving.', budget_exhausted: 'The credit budget has been reached.' };
-      return res.status(409).json({ error: reasons[rows[0].decision] });
-    }
-    if (decision === 'reject') {
-      const result = await db.query(`UPDATE public.newsroom_media_requests SET status='rejected',reviewed_by=$2,updated_at=now()
-        WHERE id=$1 AND status='pending' RETURNING id`, [id, req.authUserId]);
-      return result.rowCount ? res.json({ ok: true }) : res.status(409).json({ error: 'This request is no longer pending.' });
-    }
-    if (decision === 'estimate') {
-      if (!isCredit(req.body.estimate)) return res.status(400).json({ error: 'Enter the confirmed credit estimate.' });
-      const result = await db.query(`UPDATE public.newsroom_media_requests SET estimated_credits=$2,updated_at=now()
-        WHERE id=$1 AND status='pending' RETURNING id`, [id, req.body.estimate]);
-      return result.rowCount ? res.json({ ok: true }) : res.status(409).json({ error: 'This request is no longer pending.' });
-    }
-    if (!['completed', 'failed'].includes(decision) || !isCredit(actual)) return res.status(400).json({ error: 'Enter the actual cost and result.' });
-    const metadata = {
-      url: clip(req.body.url, 1000), alt: clip(req.body.alt, 250),
-      attribution: clip(req.body.attribution, 300), license: clip(req.body.license, 300),
-    };
-    const image = safeHttpsUrl(metadata.url);
-    if (decision === 'completed' && (!image || !/\.(?:avif|webp|png|jpe?g)$/i.test(image.pathname) || !metadata.alt || !metadata.attribution || !metadata.license)) {
-      return res.status(400).json({ error: 'Import a still using its HTTPS image URL, alt text, attribution, and license.' });
-    }
-    const { rows } = await db.query(`WITH updated AS (
-      UPDATE public.newsroom_media_requests SET status=$2,actual_credits=$3,reviewed_by=$4,updated_at=now()
-      WHERE id=$1 AND status='approved' AND estimated_credits>=$3 RETURNING id,title,fixture_id
-    ), imported AS (
-      INSERT INTO public.newsroom_media_assets (id,request_id,fixture_id,url,title,alt,attribution,license,ai_generated)
-      SELECT $5,id,fixture_id,$6,title,$7,$8,$9,true FROM updated WHERE $2='completed' RETURNING id
-    ) SELECT count(*)::int AS changed FROM updated`,
-    [id, decision, actual, req.authUserId, randomUUID(), metadata.url, metadata.alt, metadata.attribution, metadata.license]);
-    return rows[0].changed ? res.json({ ok: true }) : res.status(409).json({ error: 'An approved reservation must cover the recorded cost.' });
+    const result = await db.query(`INSERT INTO public.newsroom_media_assets
+      (id,url,title,alt,attribution,license,ai_generated,source_url,license_url)
+      VALUES ($1,$2,$3,$4,$5,$6,false,$7,$8) ON CONFLICT (url) DO NOTHING RETURNING id`,
+    [randomUUID(), image.href, title, alt, attribution, license, source.href, licenseUrl.href]);
+    if (!result.rowCount) return res.status(409).json({ error: 'This photo is already in the library.' });
+    res.status(201).json({ id: result.rows[0].id });
   }));
 }
 

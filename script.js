@@ -18,7 +18,7 @@
   const escape = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   function articleContentHtml(content = '') {
     const text = String(content);
-    const sourceSection = text.match(/\n\nSources for review:\n([\s\S]*)$/);
+    const sourceSection = text.match(/\n\nSources(?: for review)?:\n([\s\S]*)$/);
     const story = sourceSection ? text.slice(0, sourceSection.index) : text;
     const sources = new Map();
     for (const line of sourceSection?.[1].split('\n') || []) {
@@ -383,10 +383,8 @@
     const evidencePanel = Array.isArray(evidence) ? `<details class="review-edit"><summary>Inspect match evidence</summary>
       <ol>${evidence.map((fact) => `<li>${escape(fact)}</li>`).join('')}</ol>
       ${Array.isArray(citations) ? `<p>Evidence by paragraph: ${citations.map((ids) => escape(ids.join(', '))).join(' · ')}</p>` : ''}</details>` : '';
-    const coverStatus = !article.imageUrl && article.coverState
-      ? `<p class="modal-copy">${article.coverState === 'failed' ? 'Higgsfield cover unavailable.' : 'Higgsfield cover pending.'}</p>` : '';
     showModal(`<p class="eyebrow">${escape(article.category)}${article.sourceKind === 'ai' ? ' · AI-assisted' : ''}</p><h2 id="modal-heading">${escape(article.title)}</h2><p class="modal-copy">By ${escape(article.author)}</p>${article.fixtureId ? `<p><a href="/matchday/fixture/${encodeURIComponent(article.fixtureId)}">Open linked fixture</a></p>` : ''}${article.subtitle ? `<p class="modal-copy">${escape(article.subtitle)}</p>` : ''}${article.imageUrl ? `<img class="draft-cover" src="${escape(article.imageUrl)}" alt="${escape(article.imageAlt || article.title)}" loading="lazy">` : ''}<article class="draft-preview">${articleContentHtml(article.content)}</article>
-      ${coverStatus}${evidencePanel}<form id="review-decision-form" data-article-id="${escape(article.id)}" data-revision="${escape(article.revision)}">
+      ${evidencePanel}<form id="review-decision-form" data-article-id="${escape(article.id)}" data-revision="${escape(article.revision)}">
         <details class="form-stack review-edit"><summary>Edit story text</summary>
           <label>Headline<input name="title" minlength="8" maxlength="140" value="${escape(article.title)}"></label>
           <label>Article<textarea class="editor-copy" name="content" minlength="50" maxlength="100000">${escape(article.content)}</textarea></label>

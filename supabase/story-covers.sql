@@ -43,22 +43,8 @@ create trigger newsroom_dedupe_story_cover before insert or update of cover_deta
 for each row execute function public.newsroom_dedupe_story_cover();
 revoke all on function public.newsroom_dedupe_story_cover() from public, anon, authenticated;
 
-create or replace function public.newsroom_enqueue_story_cover()
-returns trigger language plpgsql security definer set search_path = '' as $$
-begin
-  if new.source_kind = 'ai' and new.editorial_kind in ('daily_story','transfer_story')
-    and new.status = 'pending_review' and coalesce(new.image_url,'') = ''
-    and new.cover_details->>'brief' is not null then
-    insert into public.newsroom_story_covers(article_id,brief)
-    values (new.id,left(new.cover_details->>'brief',650)) on conflict (article_id) do nothing;
-  end if;
-  return new;
-end;
-$$;
 drop trigger if exists newsroom_enqueue_story_cover on public.articles;
-create trigger newsroom_enqueue_story_cover after insert on public.articles
-for each row execute function public.newsroom_enqueue_story_cover();
-revoke all on function public.newsroom_enqueue_story_cover() from public, anon, authenticated;
+drop function if exists public.newsroom_enqueue_story_cover();
 
 create or replace function public.newsroom_claim_transfer(slot_key text, attempt_id uuid)
 returns boolean language plpgsql security definer set search_path = '' as $$

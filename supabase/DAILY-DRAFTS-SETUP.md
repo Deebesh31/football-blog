@@ -1,8 +1,8 @@
 # Daily Stories newsroom
 
-This job can prepare up to three football news drafts per day. It uses OpenAI web search and requires citations from two domains. It looks for a licensed Wikimedia Commons photograph of the main subject and checks for duplicate images across both desks. When no suitable photo is available, a Higgsfield illustration goes into the cover queue. A scheduled slot is skipped if the job cannot produce a supported, sufficiently distinct article.
+This job can publish up to three football news stories per day. It uses OpenAI web search and requires citations from two domains. It searches Wikimedia Commons for the subject with its verified context, then considers licensed, unused archive photos of the club or named venue. It checks that the image is available and includes its photographer credit and licence. Stories can run without an image. A scheduled slot is skipped if the reporting is insufficient or duplicates a recent story.
 
-Set up the [invited admin account](ADMIN-AUTH-SETUP.md), apply [the matchday and newsroom migrations](../MATCHDAY-IMPLEMENTATION.md), then apply [`story-covers.sql`](story-covers.sql). The database requires editorial review for future AI drafts, including requests using the original automation ID format.
+Set up the [invited admin account](ADMIN-AUTH-SETUP.md), apply [the matchday and newsroom migrations](../MATCHDAY-IMPLEMENTATION.md), then apply [`story-covers.sql`](story-covers.sql). The database permits automatic publication for the enabled Daily Stories job's claimed slot with sourced reporting and the configured byline. Transfer Wire, community stories, and Matchday roundups use their existing review flows.
 
 ## 1. Deploy the Edge Function
 
@@ -32,14 +32,8 @@ Enable `pg_cron`, `pg_net`, and Vault under **Database → Extensions** if neede
 - `daily_draft_apikey` — the project's public anon/publishable API key.
 - `daily_draft_token` — the same private token used for `DAILY_DRAFT_TOKEN` above.
 
-After deploying the function, run [`daily-drafts-cron.sql`](daily-drafts-cron.sql) in **SQL Editor**. It schedules 04:40, 09:40, and 14:40 UTC (08:40, 13:40, and 18:40 in Mauritius). When spending is authorized, enable **Generate Daily Stories drafts** in the Editorial Control Centre. Each slot can make one generation attempt and at most two web searches. At $0.01 per search, 90 slots using both searches would cost $1.80 in search fees for a 30-day month. Model tokens are billed separately. The Editorial Control Centre records generation attempts and reported token usage.
+After deploying the function, run [`daily-drafts-cron.sql`](daily-drafts-cron.sql) in **SQL Editor**. It schedules 04:40, 09:40, and 14:40 UTC (08:40, 13:40, and 18:40 in Mauritius). When spending is authorized, enable **Publish Daily Stories automatically** in the Editorial Control Centre. Each slot can make one generation attempt and at most two OpenAI web searches. The Editorial Control Centre records generation attempts and reported token usage.
 
-## 4. Review and publish a draft
+## 4. Corrections and existing drafts
 
-Open **Account → Review submissions** to inspect citations, edit a draft, return it for revision, or approve and publish it. Approved articles appear under the editor’s byline in Daily Stories and the homepage feed. Existing published stories retain their URLs. Slot reservations stay recorded even if a process stops after making a billable request, so a retry cannot charge the same slot twice.
-
-## 5. Process Higgsfield cover requests
-
-The cover worker runs on a trusted workstation with the Gazette database connection and the Higgsfield subscription connected in Codex. Run `npm run covers:stories -- list` for pending briefs and submitted job IDs. Quote one landscape still, check the subscription balance, and use `reserve <cover-id> <exact-credits>` before submitting the quoted job. Record the returned ID with `submitted <cover-id> <job-id>`. Verify the still, save it locally as JPEG, PNG or WebP (up to 3 MiB), then run `complete <cover-id> <file> "<alt text>"` to attach it. The site labels it as an AI-generated illustration.
-
-Pending reservations and confirmed charges count toward the 100-credit Gazette limit. The worker uses the active billing cycle if configured, or a rolling 31-day allowance. The account balance also includes any activity outside the Gazette. Resume submitted job IDs on later runs and keep uncertain submissions reserved. The command `failed <cover-id>` closes confirmed failures and keeps the historical reservation in the allowance.
+The Editorial Control Centre can reopen a published story for correction. Drafts from the prior review workflow remain available under **Account → Review submissions**. Existing stories retain their URLs. Slot reservations remain recorded if a process stops after making a billable request, so a retry cannot charge the same slot twice.
